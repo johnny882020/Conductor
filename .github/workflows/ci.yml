@@ -10,13 +10,18 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        node: [20, 22]
+        node: [20, 22, 24]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
+      # Node 20 is still supported by the plugin but lacks the coverage-threshold flags (22.8+).
+      - name: Tests and benchmark gates
+        if: matrix.node == 20
+        run: npm test
       - name: Tests, coverage gate (90% lines) and benchmark gates
+        if: matrix.node != 20
         run: npm run coverage
       - name: Routing benchmark
         run: npm run bench
