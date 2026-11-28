@@ -1,127 +1,113 @@
 # Conductor: Software Detailed Design
 
-| Version | Date | Status | Scope |
-|---|---|---|---|
-| 0.1 | 2026-11-28 | Draft: routing engine and hooks built; `conduct` skill, loops 2–5 and `/conductor:improve` designed, not built | Claude Code plugin `conductor` |
+| Version | Date | Status |
+|---|---|---|
+| 0.1.0 | 2026-11-28 | Built and tested: routing engine, hooks, self-improvement loops, orchestration skills, agents, workflow, dashboard |
 
 ## 1. Purpose and scope
 
-A typical Claude Code install has hundreds of components. This machine has about 400 skills, 45 agents, 38 commands and 185 MCP servers across 45 plugins. Claude picks skills from a listing capped at about 1% of the context window, so the descriptions of rarely used skills are dropped and the right skill is often missed. Auto mode decides whether an action is safe, not which component fits. Conductor ranks every installed component against each prompt with a local index (no model call) and adds a short, factual routing note. Claude makes the final choice. `/conductor:conduct <task>` adds full orchestration.
+A typical Claude Code setup has hundreds of components; the reference machine has 403 skills, 45 agents, 38 commands, 8 workflows and 185 MCP servers across 45 plugins. Claude picks skills from a listing capped at about 1% of its context window, so descriptions of rarely used skills are dropped and the right component is often missed. Auto mode decides whether an action is safe, not which component fits. Conductor ranks every installed component against each prompt with a local index (no model call), adds a short factual routing note, and lets Claude decide. It orchestrates multi-part work on request and improves its own ranking from use.
 
-**Non-goals**
-- Changing permissions, approving tool calls or bypassing the user's permission mode.
-- Rewriting or blocking prompts.
-- Calling a model for routing, or sending any data off the machine.
-- Choosing for Claude: the note offers candidates; Claude decides.
+**Non-goals:** changing permissions or approving tool calls; rewriting or blocking prompts; calling a model to route; sending data off the machine.
 
-## 2. Design principles
+## 2. Design principles (Anthropic practice → decision)
 
-| Source | Practice | Decision in Conductor |
-|---|---|---|
-| *Building effective agents* (Anthropic, Dec 2024) | Start simple; add complexity only when it improves outcomes | Lexical BM25F ranking first; tuning is accepted only when the benchmark improves |
-| same | Composable patterns: routing, orchestrator-workers, parallelization, evaluator-optimizer | Routing note per prompt; `conduct` = orchestrator-workers with parallel subagents and an independent verifier; the tuner is an evaluator-optimizer loop |
-| same | Transparency; clear agent-computer interface | Note shows matched terms, how to start each candidate, confidence; `doctor` lists undescribed components |
-| Claude Code best practices | Progressive disclosure; subagents keep main context clean; plan, then verify | Note names components without loading them; `conduct` plans, delegates, verifies |
-| Hooks reference | `additionalContext` ≤ 10,000 chars, factual not imperative; prompts cannot be rewritten; user privileges | Note ≤ 2,000 chars of statements; prompt untouched; hooks write only the plugin data folder |
-| *Define success criteria*, *Create strong empirical evaluations* | Metrics first, offline eval set, automated grading | 135 labelled cases on a fixed 680-component catalog, graded by `bench.mjs` |
-| Safety | Least privilege, approval for outside effects, privacy by default | No permission changes; PRs need the user's OK; prompt text never stored |
+| Practice | Decision |
+|---|---|
+| Start simple; add complexity only when it measurably helps (*Building effective agents*) | Lexical BM25F, no embeddings or model calls; every tuning change must beat the benchmark |
+| Composable patterns: routing, orchestrator-workers, parallelization, evaluator-optimizer | Per-prompt routing note; `conduct` = orchestrator-workers with parallel subagents and an independent verifier; the tuner is an evaluator-optimizer loop |
+| Transparency; a clear agent-computer interface | The note names each candidate, how to start it, matched words, task shape and confidence |
+| Progressive disclosure, subagents for clean context (Claude Code best practices) | The note lists components without loading them; heavy work goes to subagents |
+| Hook context ≤ 10,000 chars, factual not imperative (hooks reference) | Note ≤ 2,000 chars of statements; prompts untouched; hooks fail open |
+| Success criteria and empirical evals first | 135 labelled cases on a fixed 680-component catalog graded on every change, in CI and inside the tuner |
+| Least privilege, human approval for outside effects, privacy by default | No permission changes; upstream pull requests only with the user's OK; prompt text never stored |
 
 ## 3. Architecture
 
 ```mermaid
 flowchart LR
-  EV["Claude Code events"] --> SS["SessionStart hook"]
-  EV --> UP["UserPromptSubmit hook"]
-  subgraph ENG["Local engine (no model call)"]
-    DI["discover"] --> IX["index (BM25F, cached)"]
-    IX --> RO["route: shape, rank, brief"]
+  EV["Claude Code events"] --> SS["SessionStart"] & UP["UserPromptSubmit"]
+  subgraph ENG["Local engine, no model call"]
+    DI["discover"] --> IX["index: BM25F, cached"] --> RO["route: shape, rank, note"]
+    PA[("params.json")] --> RO
   end
   SS --> DI
-  UP --> RO
-  RO -->|"additionalContext, max 2,000 chars"| CL["Claude"]
-  CL -->|"final choice"| CO["Skill / Agent / Workflow / MCP tool"]
-  CO --> PT["PostToolUse hook"]
-  PT --> LS[("learning store")]
-  LS -->|"usage prior"| RO
-  LS --> TU["tuner (ratchet)"]
-  TU --> PA[("params.json")]
-  PA --> RO
+  UP --> RO -->|"additionalContext, max 2,000 chars"| CL["Claude decides"]
+  CL --> CO["Skill / Agent / Workflow / MCP tool"] --> PT["PostToolUse"]
+  PT --> LS[("usage, cases, synonyms")] --> RO
+  LS --> TU["tuner with ratchet"] --> PA
+  UI["Dashboard on 127.0.0.1"] --> RO & TU
 ```
 
-| Module (`scripts/lib`) | Responsibility | Key function |
-|---|---|---|
-| `discover.mjs` | Plugins under `~/.claude/plugins`, user/project `.claude` folders, synced `anthropic-skills:*`, built-ins; newest copy of each plugin wins | `discover()`, `fingerprint()` |
-| `frontmatter.mjs`, `text.mjs` | YAML frontmatter; words, stopwords, light stemmer | `parseFrontmatter()`, `tokens()` |
-| `index.mjs` | BM25F fields (name 3, when/triggers 3, description 2, meta 0.6); JSON cache with fingerprint | `loadIndex()` |
-| `rank.mjs` | BM25F + phrase boost + synonyms (0.5) + coverage, intent and learned-prior boosts × kind weight; confidence from score/scale and margin | `rank()`, `confidence()` |
-| `shape.mjs` | Task shape (trivial, single, chain, parallel, research, review, code-change); split parts at list items and action verbs | `taskShape()`, `segments()` |
-| `brief.mjs` | Routing note ≤ 2,000 chars, per-part lists for multi-part tasks; session note | `formatBrief()`, `sessionNote()` |
-| `route.mjs` | One routing pass; skips trivial prompts and slash commands except `/conductor:conduct` | `route()` |
-| `usage.mjs` | Usage log, decaying prior (30-day half-life) | `recordUse()`, `priorFor()` |
-| `config.mjs`, `hookio.mjs` | Options from `CLAUDE_PLUGIN_OPTION_*`; hooks fail open | `readConfig()`, `safely()` |
-
-Entry points: `session-start.mjs`, `prompt-submit.mjs`, `post-tool.mjs` (hooks) and `cli.mjs` (`index`, `route`, `stats`, `doctor`, `export-catalog`).
+| Module | Responsibility |
+|---|---|
+| `discover` | Plugin roots under `~/.claude/plugins` (highest version wins), user and project `.claude` folders, synced `anthropic-skills:*`, built-ins; names follow Claude Code (`plugin:skill`, `mcp__plugin_<p>_<server>`) |
+| `index` | Tokenised fields and BM25F statistics, cached with an mtime fingerprint |
+| `rank` | BM25F (name, when/triggers, description, meta) + trigger phrases + synonyms + intent, coverage and learned boosts × kind weight; every weight is a tunable parameter |
+| `shape`, `route`, `brief` | Task shape (single, chain, parallel, research, review, code change); split parts at list items and action verbs; one routing pass per part; the note |
+| `usage`, `tune`, `evaluate`, `engine` | Learning store; ratcheted tuner; grader; assembly shared by hooks, CLI and dashboard |
+| `ui` | Zero-dependency dashboard: Rehearse (live routing), Orchestra (component browser), Practice log (learning, tune, undo, teach a word) |
 
 ## 4. Runtime flows
 
-**Per-prompt routing** (budget: hook p95 < 300 ms; measured about 185 ms including Node start)
-1. `UserPromptSubmit` passes the prompt on stdin. Empty prompts and slash commands other than `/conductor:conduct` are skipped.
-2. Load the cached index (`fast` mode: used as is if younger than 6 h). `SessionStart` re-discovers (about 50 ms) and rebuilds (about 70 ms) only when the fingerprint changed.
-3. `taskShape()` classifies the prompt; trivial prompts (acknowledgements, fewer than 4 words) are skipped.
-4. `rank()` scores all components (5–20 ms). A multi-part prompt is ranked per part (at most 6 parts).
-5. `formatBrief()` writes the note: up to 5 candidates, each with kind, short description, how to start it and matched terms; then task shape and confidence. On low confidence it names keywords for `SearchPlugins`.
-6. The hook returns the note as `additionalContext` and remembers the suggested ids for the session. Any error prints nothing and exits 0.
+**Per prompt** (measured: about 185 ms including Node start; ranking 1–5 ms):
+1. The hook receives the prompt. Slash commands (except `/conductor:conduct`), acknowledgements and prompts under 4 words are skipped.
+2. The cached index is loaded. SessionStart re-discovers (about 50 ms) and rebuilds only when the fingerprint changed.
+3. The task shape is classified; a multi-part prompt is ranked per part (at most 6).
+4. The note lists up to 5 candidates (12 in conduct mode), the shape and the confidence. On low confidence it suggests `SearchPlugins` keywords.
+5. The suggested ids are remembered for the session so the next tool use can be scored.
 
-**`/conductor:conduct <task>`** (designed; skill not yet built). Routing runs in deep mode (12 candidates, 4 per part). Claude then (1) decomposes the task into parts, (2) assigns each part a component from the note, (3) runs independent parts as parallel background subagents with self-contained briefs, (4) has an independent verifier check the merged result, and (5) reports what was done and what failed. `/conductor:conduct ultra` runs the same plan through the Workflow tool, which the note marks as needing the user's opt-in. Every tool call follows the user's permission mode.
+**`/conductor:conduct <task>`:** state the goal and criteria → plan parts with a component each → run independent parts as parallel background subagents with self-contained briefs → `conductor:verifier` checks the material, not the conclusions → report. `ultra` runs the plugin workflow (Plan → Run in dependency waves → Verify each part → Merge); typing it is the user's opt-in.
 
 ## 5. Recursive improvement
 
-Five loops, each gated so routing quality can only ratchet up. The deterministic engine decides ranking; a model only proposes.
+Every loop can only ratchet up; the engine decides, a model only proposes.
 
-| # | Loop | Input | Change | Gate | Status |
-|---|---|---|---|---|---|
-| 1 | Usage prior | `PostToolUse` on Skill, Agent, Workflow: component used vs. suggested rank | Decaying per-component and per-term boost (capped) | Half-life 30 days; boost bounded | Built |
-| 2 | Miss capture | Used component not suggested, or ranked > 3 | New labelled case (prompt stems + used id) in `cases.jsonl` | Only with `learn=true` | Designed |
-| 3 | Self-tuning | `conductor tune`; started detached from `SessionStart` after ≥ 20 new cases | Bounded search over field weights, synonym weight, phrase, intent and coverage boosts, kind weights | Accept only if the combined score (seed + learned cases) improves **and** the seed benchmark does not regress; versioned, `tune --rollback` | Designed |
-| 4 | Learned synonyms | Co-occurrence of prompt stems with the used component's name/description stems | Pairs seen ≥ 3 times become synonyms | Same ratchet as loop 3 | Designed |
-| 5 | Claude in the loop | `/conductor:improve`: miss log and benchmark failures | Proposed synonym groups, trigger phrases, seed cases, description lint for other plugins | Applied locally only after the user approves; changes to Conductor are offered as a pull request with the user's OK | Designed |
+| Loop | Trigger | Change | Gate |
+|---|---|---|---|
+| 1 Usage prior | PostToolUse on Skill, Agent, Workflow | Decaying per-component and per-term boost (30-day half-life, capped) | Bounded |
+| 2 Miss capture | The first component used after a routed prompt | A labelled case (stems + used id) in `cases.jsonl` | `learn` option |
+| 3 Self-tuning | `conductor tune`, the dashboard, or detached after ≥ 20 new cases | Coordinate search over 15 parameters | Kept only if the training score improves **and** the held-out quarter of seed cases (never searched) and all skip/low checks don't regress; versioned, `rollback` |
+| 4 Learned synonyms | A miss whose prompt words differ from the component's name | Pairs seen ≥ 3 times become synonyms | Switched on or off by the tuner under the same gate |
+| 5 Claude in the loop | `/conductor:improve` | Proposed synonyms, cases and description fixes | Applied only on the user's approval; upstream pull request only with consent |
+
+Loop 3 produced the shipped defaults: held-out top-1 rose from 63.6% to 75.8% and top-3 from 90.9% to 97.0%, with no seed regressions.
 
 ## 6. Data and privacy
 
-All files live in `${CLAUDE_PLUGIN_DATA}` on the local machine.
+All state lives in `${CLAUDE_PLUGIN_DATA}` on the local machine:
 
-| File | Content | Written by |
-|---|---|---|
-| `index.json` | Component ids, descriptions, tokenised fields, BM25F statistics, fingerprint | Hooks, `conductor index` |
-| `sessions/<id>.json` | Last suggested ids and hashed prompt terms | `UserPromptSubmit` |
-| `usage.jsonl` | Time, tool, component id, suggested yes/no, rank | `PostToolUse` |
-| `learned.json` | Per-component decayed counts and hashed terms (SHA-256, 10 chars) | `PostToolUse` |
-| `cases.jsonl` (planned) | Stemmed prompt terms and the used component id | Loop 2 |
-| `params.json` (planned) | Accepted ranking parameters with version history | `conductor tune` |
+| File | Contents |
+|---|---|
+| `index.json` | Component index |
+| `sessions/*.json` | Last suggestions |
+| `usage.jsonl` | Component used, suggested, rank |
+| `learned.json` | Hashed terms and synonym counts |
+| `cases.jsonl` | Stems and the component used |
+| `params.json` | Tuned weights and their history |
+| `synonyms.local.json` | Words the user taught |
 
-Never stored: prompt text, file contents, tool inputs or outputs, secrets. `learn=false` turns off all learning writes. Stems in `cases.jsonl` are readable words, unlike the hashes in `learned.json`; this is the cost of a usable eval set and is covered by the opt-out. Nothing is sent over the network.
+Prompt text, file contents and tool inputs and outputs are never stored, and nothing is sent anywhere. `learn=false` stops every learning write.
+
+The dashboard binds to 127.0.0.1 and refuses non-local Host headers (DNS rebinding). Every state-changing request needs a per-launch token, and the page has a strict CSP with no external resources.
 
 ## 7. Quality
 
-| Metric | Gate | Current |
+| Measure | Gate | Result |
 |---|---|---|
-| Unit test line coverage (`scripts/lib`) | ≥ 90% | Suite not yet written |
-| Benchmark top-3 (135 cases, 680-component catalog) | ≥ 85% | 91.1% |
-| Benchmark top-1 | ≥ 60% | 71.9% |
-| Top-5 / MRR | Tracked | 95.6% / 0.820 |
-| Skip cases / low-confidence cases | All pass | 4/4, 2/2 |
-| Hook latency | p95 < 300 ms | About 185 ms typical; p95 not yet tracked |
-
-The benchmark (`node test/routing/bench.mjs`) is deterministic and free, so it runs on every change and inside the tuner's ratchet.
+| Line coverage (`scripts/`) | ≥ 90% | 97.3% (28 tests: unit, hooks as real processes, CLI, dashboard) |
+| Benchmark top-3 / top-1 | ≥ 85% / ≥ 60% | 96.3% / 84.4% (top-5 98.5%, MRR 0.901) |
+| Skip and low-confidence cases | All pass | 4/4, 2/2 |
+| Prompt hook latency | p95 < 300 ms | Tested in CI; about 185 ms typical |
+| Plugin manifest | `claude plugin validate --strict` | Passes |
 
 ## 8. Risks and mitigations
 
 | Risk | Mitigation |
 |---|---|
-| Wrong suggestions | Framed as suggestions; Claude decides; matched terms and confidence shown |
-| Overfitting, tuner drift | Ratchet on the fixed seed benchmark; bounded search; versioned params, `tune --rollback` |
-| Context bloat | 2,000-char cap (last candidates dropped to fit); trivial prompts and slash commands skipped |
-| Stale index | Fingerprint of ids and file mtimes, checked each session start; 6 h cache limit on prompts |
-| Privacy | No prompt text stored; hashed terms in the prior; local only; `learn=false` |
-| Performance | Cached index; no model or network call; tuner detached from hooks |
-| Hook failure | `safely()` swallows errors and exits 0 (fail open) |
+| Wrong suggestions | Framed as suggestions, with confidence and matched words; Claude decides |
+| Tuner overfitting or drift | Held-out gate, seed no-regression, bounded search, versioned params and rollback |
+| Context bloat | 2,000-char cap; trivial prompts and slash commands skipped |
+| Stale index | Fingerprint checked at each session start; 6-hour cache limit |
+| Privacy | Local only, hashed prior, stems only in cases, `learn` opt-out |
+| Hook failure or slowness | Fail open (exit 0, no output); cached index; tuner detached |
