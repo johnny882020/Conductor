@@ -1,0 +1,16 @@
+{
+  "name": "conductor-claude-plugin",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Conductor: an orchestrator plugin for Claude Code. No runtime dependencies.",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "bin": { "conductor": "scripts/cli.mjs" },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "coverage": "node --test --experimental-test-coverage --test-coverage-exclude='test/**' --test-coverage-lines=90 test/*.test.mjs",
+    "bench": "node test/routing/bench.mjs --verbose",
+    "validate": "claude plugin validate --strict .",
+    "ui": "node scripts/cli.mjs ui"
+  }
+}

@@ -1,0 +1,141 @@
+{"prompt": "my tests fail with a TypeError stack trace, help me fix it", "expect": ["engineering:debug"]}
+{"prompt": "this endpoint works locally but crashes in production with a 500 error", "expect": ["engineering:debug", "engineering:incident-response"]}
+{"prompt": "review this pull request for bugs before I merge", "expect": ["code-review", "code-review:code-review", "pr-review-toolkit:review-pr", "pr-review-toolkit:code-reviewer", "engineering:code-review"]}
+{"prompt": "check my diff for silent failures and swallowed exceptions", "expect": ["pr-review-toolkit:silent-failure-hunter"]}
+{"prompt": "simplify the code I just changed and remove duplication", "expect": ["simplify", "code-simplifier:code-simplifier", "pr-review-toolkit:code-simplifier"]}
+{"prompt": "run a security review of the changes on this branch", "expect": ["security-review", "claude-security:claude-security", "claude-security:scan"]}
+{"prompt": "do a threat model of our payments service", "expect": ["claude-security:threat-model"]}
+{"prompt": "commit my changes with a good message", "expect": ["commit-commands:commit"]}
+{"prompt": "commit, push and open a pull request for this work", "expect": ["commit-commands:commit-push-pr"]}
+{"prompt": "clean up local git branches that were deleted on the remote", "expect": ["commit-commands:clean_gone"]}
+{"prompt": "write a testing strategy for our checkout flow", "expect": ["engineering:testing-strategy"]}
+{"prompt": "design the architecture for a multi-tenant SaaS backend", "expect": ["engineering:architecture", "engineering:system-design", "Plan"]}
+{"prompt": "we have an outage, the API is down, help me run the incident", "expect": ["engineering:incident-response"]}
+{"prompt": "make a pre-deployment checklist for tonight's release", "expect": ["engineering:deploy-checklist"]}
+{"prompt": "find where the auth middleware is wired up in this repo", "expect": ["Explore"]}
+{"prompt": "assess how much tech debt is in this legacy codebase", "expect": ["engineering:tech-debt", "code-modernization:modernize-assess"]}
+{"prompt": "modernize our COBOL billing system to Java", "expect": ["code-modernization:modernize", "code-modernization:modernize-transform", "code-modernization:modernize-reimagine", "code-modernization:modernize-assess"]}
+{"prompt": "upgrade this .NET Framework app to modern .NET", "expect": ["code-modernization:modernize-uplift", "code-modernization:uplift-deltas", "code-modernization:version-delta-analyst"]}
+{"prompt": "write a CLAUDE.md for this repository", "expect": ["init", "claude-md-management:claude-md-improver", "claude-md-management:revise-claude-md"]}
+{"prompt": "update CLAUDE.md with what we learned this session", "expect": ["claude-md-management:revise-claude-md", "claude-md-management:claude-md-improver"]}
+{"prompt": "add a hook that runs prettier after every edit", "expect": ["update-config", "plugin-dev:hook-development"]}
+{"prompt": "allow npm commands without asking me each time", "expect": ["update-config", "fewer-permission-prompts"]}
+{"prompt": "rebind ctrl+s to submit", "expect": ["keybindings-help"]}
+{"prompt": "check the deploy status every 5 minutes", "expect": ["loop"]}
+{"prompt": "start the dev server and take a screenshot of the homepage", "expect": ["run"]}
+{"prompt": "how do I use prompt caching with the Anthropic SDK in Python", "expect": ["claude-api"]}
+{"prompt": "build an MCP server that exposes our internal ticket API", "expect": ["mcp-server-dev:build-mcp-server", "anthropic-skills:mcp-builder"]}
+{"prompt": "create a Claude Code plugin with a skill and a hook", "expect": ["plugin-dev:create-plugin", "plugin-dev:plugin-structure", "plugin-dev:skill-development"]}
+{"prompt": "write a new skill that formats our release notes", "expect": ["anthropic-skills:skill-creator", "skill-creator:skill-creator", "plugin-dev:skill-development"]}
+{"prompt": "validate my plugin structure and manifest", "expect": ["plugin-dev:plugin-validator", "plugin-dev:plugin-structure"]}
+{"prompt": "make a pitch deck from this spreadsheet", "expect": ["anthropic-skills:pptx", "pitch-agent:pitch-deck", "pitch-agent:pptx-author"]}
+{"prompt": "create a powerpoint presentation about our Q3 results", "expect": ["anthropic-skills:pptx", "pitch-agent:pptx-author"]}
+{"prompt": "turn this data into an Excel workbook with formulas", "expect": ["anthropic-skills:xlsx", "pitch-agent:xlsx-author"]}
+{"prompt": "write a Word document proposal for the client", "expect": ["anthropic-skills:docx", "anthropic-skills:docs", "small-business:proposal-builder"]}
+{"prompt": "fill in the fields of this PDF form", "expect": ["pdf-viewer:fill-form", "anthropic-skills:pdf"]}
+{"prompt": "sign this PDF contract with my signature image", "expect": ["pdf-viewer:sign", "legal:signature-request"]}
+{"prompt": "merge these three PDFs and extract the tables", "expect": ["anthropic-skills:pdf"]}
+{"prompt": "research the competitive landscape of AI note-taking apps", "expect": ["anthropic-skills:deep-research", "marketing:competitive-brief", "product-management:competitive-brief", "sales:competitive-intelligence"]}
+{"prompt": "do a deep research report on battery recycling regulations", "expect": ["anthropic-skills:deep-research"]}
+{"prompt": "build a DCF model for Acme Corp", "expect": ["pitch-agent:dcf-model"]}
+{"prompt": "build an LBO model for this buyout", "expect": ["pitch-agent:lbo-model"]}
+{"prompt": "pull comparable companies analysis for a SaaS target", "expect": ["pitch-agent:comps-analysis"]}
+{"prompt": "build a three statement financial model", "expect": ["pitch-agent:3-statement-model"]}
+{"prompt": "audit this excel model for broken formulas", "expect": ["pitch-agent:audit-xls"]}
+{"prompt": "prepare journal entries for the month-end close", "expect": ["finance:journal-entry-prep", "finance:journal-entry", "finance:close-management", "small-business:month-end-prep", "small-business:close-month"]}
+{"prompt": "reconcile our bank account against the general ledger", "expect": ["finance:reconciliation"]}
+{"prompt": "explain the budget versus actual variance for marketing", "expect": ["finance:variance-analysis"]}
+{"prompt": "run payroll for my employees", "expect": ["small-business:payroll-prep", "small-business:plan-payroll"]}
+{"prompt": "chase overdue invoices from my customers", "expect": ["small-business:invoice-chase"]}
+{"prompt": "get my documents ready for tax season", "expect": ["small-business:tax-prep", "small-business:tax-season-organizer"]}
+{"prompt": "give me a cash flow snapshot for the next 13 weeks", "expect": ["small-business:cash-flow-snapshot"]}
+{"prompt": "write a cold email sequence for SaaS founders", "expect": ["marketing:email-sequence", "sales:draft-outreach", "small-business:outreach-composer", "common-room:compose-outreach"]}
+{"prompt": "draft a nurture email campaign for trial users", "expect": ["marketing:email-sequence", "marketing:campaign-plan"]}
+{"prompt": "plan a product launch marketing campaign", "expect": ["marketing:campaign-plan"]}
+{"prompt": "do an SEO audit of our website", "expect": ["marketing:seo-audit", "small-business:seo-ai-visibility"]}
+{"prompt": "how visible is my business in ChatGPT answers and AI search", "expect": ["small-business:seo-ai-visibility"]}
+{"prompt": "write a blog post about our new feature", "expect": ["marketing:content-creation", "marketing:draft-content", "brand-voice:brand-voice-enforcement"]}
+{"prompt": "check this copy against our brand guidelines", "expect": ["marketing:brand-review", "brand-voice:brand-voice-enforcement", "brand-voice:enforce-voice", "brand-voice:quality-assurance"]}
+{"prompt": "generate brand voice guidelines from our sales call transcripts", "expect": ["brand-voice:guideline-generation", "brand-voice:generate-guidelines", "brand-voice:conversation-analysis"]}
+{"prompt": "create a month of social media posts for Instagram and LinkedIn", "expect": ["small-business:social-content-engine", "marketing:content-creation"]}
+{"prompt": "manage my Google and Meta ad campaigns", "expect": ["small-business:ad-manager"]}
+{"prompt": "respond to my latest Google reviews", "expect": ["small-business:review-reputation"]}
+{"prompt": "find new leads for my landscaping business", "expect": ["small-business:lead-finder", "apollo:prospect", "common-room:prospect", "small-business:grow-pipeline"]}
+{"prompt": "prepare me for my sales call with Acme tomorrow", "expect": ["sales:call-prep", "common-room:call-prep"]}
+{"prompt": "summarize the sales call I just had and log it", "expect": ["sales:call-summary", "sales:log-activity"]}
+{"prompt": "review my sales pipeline and flag deals at risk", "expect": ["sales:pipeline-review", "sales:deal-review", "sales:deal-signals"]}
+{"prompt": "build a sales forecast for this quarter", "expect": ["sales:forecast"]}
+{"prompt": "handle the objection that our product is too expensive", "expect": ["sales:handle-objection"]}
+{"prompt": "research the account before my meeting with Globex", "expect": ["sales:account-research", "common-room:account-research"]}
+{"prompt": "write a strategic account plan for our biggest customer", "expect": ["sales:account-plan", "common-room:generate-account-plan"]}
+{"prompt": "enrich this lead with company and contact data", "expect": ["apollo:enrich-lead", "common-room:contact-research"]}
+{"prompt": "review this NDA against our playbook", "expect": ["legal:triage-nda", "legal:review-contract"]}
+{"prompt": "review this vendor contract and flag risky clauses", "expect": ["legal:review-contract", "small-business:contract-review", "legal:legal-risk-assessment"]}
+{"prompt": "is our new feature compliant with GDPR", "expect": ["legal:compliance-check"]}
+{"prompt": "draft a response to this legal demand letter", "expect": ["legal:legal-response"]}
+{"prompt": "write a job post for a senior backend engineer", "expect": ["small-business:job-post-builder", "human-resources:recruiting-pipeline"]}
+{"prompt": "screen these candidate resumes against the job requirements", "expect": ["small-business:hiring-screener", "human-resources:recruiting-pipeline"]}
+{"prompt": "prepare interview questions for a product manager role", "expect": ["human-resources:interview-prep"]}
+{"prompt": "draft an offer letter for the new hire", "expect": ["human-resources:draft-offer"]}
+{"prompt": "write a performance review for my direct report", "expect": ["human-resources:performance-review"]}
+{"prompt": "create an onboarding plan for new employees", "expect": ["human-resources:onboarding"]}
+{"prompt": "benchmark salaries for a data analyst in Berlin", "expect": ["human-resources:comp-analysis"]}
+{"prompt": "triage the incoming support tickets", "expect": ["customer-support:ticket-triage", "small-business:ticket-deflector"]}
+{"prompt": "draft a reply to this angry customer", "expect": ["customer-support:draft-response"]}
+{"prompt": "write a knowledge base article about password resets", "expect": ["customer-support:kb-article"]}
+{"prompt": "escalate this customer issue to engineering", "expect": ["customer-support:customer-escalation"]}
+{"prompt": "write a product spec for offline mode", "expect": ["product-management:write-spec"]}
+{"prompt": "plan the next two-week sprint", "expect": ["product-management:sprint-planning"]}
+{"prompt": "brainstorm product ideas for busy parents", "expect": ["product-management:product-brainstorming", "product-management:brainstorm"]}
+{"prompt": "write a stakeholder update on the project", "expect": ["product-management:stakeholder-update", "operations:status-report"]}
+{"prompt": "update the product roadmap for next quarter", "expect": ["product-management:roadmap-update"]}
+{"prompt": "synthesize the findings from these user interviews", "expect": ["design:research-synthesis", "product-management:synthesize-research"]}
+{"prompt": "plan a usability test for our checkout", "expect": ["design:user-research"]}
+{"prompt": "critique this landing page design", "expect": ["design:design-critique"]}
+{"prompt": "check this screen for accessibility problems", "expect": ["design:accessibility-review"]}
+{"prompt": "write the microcopy for our signup error messages", "expect": ["design:ux-copy"]}
+{"prompt": "write developer handoff specs for this design", "expect": ["design:design-handoff"]}
+{"prompt": "build a polished frontend for a recipe app", "expect": ["frontend-design:frontend-design", "anthropic-skills:web-artifacts-builder"]}
+{"prompt": "make a poster with bold typography", "expect": ["anthropic-skills:canvas-design", "small-business:canva-creator"]}
+{"prompt": "deploy my Node app to Render", "expect": ["render:render-deploy", "render:deploy-to-render", "render:render-web-services"]}
+{"prompt": "set up a cron job on render", "expect": ["render:render-cron-jobs"]}
+{"prompt": "my Render deploy failed, figure out why", "expect": ["render:render-debug"]}
+{"prompt": "add a custom domain to my Render service", "expect": ["render:render-domains"]}
+{"prompt": "set up a serverless API with AWS Lambda", "expect": ["aws-core:aws-serverless"]}
+{"prompt": "write IAM policies with least privilege", "expect": ["aws-core:aws-iam"]}
+{"prompt": "deploy infrastructure on AWS with CDK", "expect": ["aws-core:aws-cdk"]}
+{"prompt": "reduce our AWS bill", "expect": ["aws-core:aws-billing-and-cost-management"]}
+{"prompt": "integrate Stripe checkout into my app", "expect": ["stripe:stripe-best-practices", "stripe:stripe-implementation-planner", "stripe:stripe-docs"]}
+{"prompt": "show me Stripe test card numbers", "expect": ["stripe:test-cards"]}
+{"prompt": "explain this Stripe error card_declined", "expect": ["stripe:explain-error"]}
+{"prompt": "build a Shopify app with a Polaris admin extension", "expect": ["shopify-plugin:shopify-polaris-admin-extensions", "shopify-plugin:shopify-dev"]}
+{"prompt": "edit my Shopify theme Liquid templates", "expect": ["shopify-plugin:shopify-liquid"]}
+{"prompt": "build a website on Wix", "expect": ["wix:wix-headless-kit", "wix:wix-headless", "wix:wix-harmony-editor", "wix:wix-readme"]}
+{"prompt": "build a Zoom meeting bot that records calls", "expect": ["zoom-plugin:build-zoom-bot", "zoom-plugin:meeting-sdk", "zoom-plugin:rtms"]}
+{"prompt": "set up Zoom OAuth for my app", "expect": ["zoom-plugin:setup-zoom-oauth", "zoom-plugin:oauth"]}
+{"prompt": "fine-tune a language model with TRL on Hugging Face", "expect": ["huggingface-skills:trl-training"]}
+{"prompt": "create a Gradio demo on Hugging Face Spaces", "expect": ["huggingface-skills:huggingface-gradio", "huggingface-skills:huggingface-spaces"]}
+{"prompt": "run quality control on single-cell RNA data", "expect": ["bio-research:single-cell-rna-qc"]}
+{"prompt": "write a Nextflow pipeline for sequencing data", "expect": ["bio-research:nextflow-development"]}
+{"prompt": "summarize what happened in our slack channel this week", "expect": ["slack-by-salesforce:summarize-channel", "slack-by-salesforce:channel-digest"]}
+{"prompt": "draft an announcement for the company slack", "expect": ["slack-by-salesforce:draft-announcement"]}
+{"prompt": "search across our company knowledge for the onboarding policy", "expect": ["enterprise-search:search", "human-resources:policy-lookup", "enterprise-search:knowledge-synthesis"]}
+{"prompt": "write a runbook for restarting the payment workers", "expect": ["operations:runbook"]}
+{"prompt": "do a risk assessment for moving to a new vendor", "expect": ["operations:risk-assessment", "operations:vendor-review", "legal:vendor-check"]}
+{"prompt": "document our refund process step by step", "expect": ["operations:process-doc"]}
+{"prompt": "create a tracking plan for product analytics events", "expect": ["product-tracking-skills:product-tracking-design-tracking-plan"]}
+{"prompt": "build a dashboard of our weekly sales metrics", "expect": ["data:build-dashboard", "small-business:report-builder"], "optional": true}
+{"prompt": "plan restocking for my inventory before the holidays", "expect": ["small-business:restock", "small-business:inventory-planner"]}
+{"prompt": "write a grant application for our nonprofit", "expect": ["small-business:grant-rfp-writer"]}
+{"prompt": "give me my Monday morning business brief", "expect": ["small-business:monday-brief", "small-business:business-pulse", "anthropic-skills:morning"]}
+{"prompt": "find a design of a pricing page for inspiration", "expect": ["mobbin:search"]}
+{"prompt": "make this text plain and easy to read", "expect": ["mobbin:plain-writing"]}
+{"prompt": "fan out agents with a workflow to audit every package", "expect": ["Workflow"]}
+{"prompt": "write a status report for leadership on the migration project", "expect": ["operations:status-report", "product-management:stakeholder-update"]}
+{"prompt": "set up Claude Code automations for this repo", "expect": ["claude-code-setup:claude-automation-recommender"]}
+{"prompt": "ok", "skip": true}
+{"prompt": "yes go ahead", "skip": true}
+{"prompt": "thanks!", "skip": true}
+{"prompt": "/commit", "skip": true}
+{"prompt": "tune my grandfather's piano", "low": true}
+{"prompt": "what's a good name for a cat", "low": true}
