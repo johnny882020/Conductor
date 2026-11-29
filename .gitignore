@@ -2,3 +2,5 @@ node_modules/
 coverage/
 *.tmp
 .DS_Store
+# Claude Security scan and analysis results (local only)
+CLAUDE-SECURITY-*/

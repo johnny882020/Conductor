@@ -3,24 +3,41 @@
   "displayName": "Conductor",
   "version": "0.3.1",
   "description": "Routes every prompt to the best-suited installed skills, agents, commands, workflows and MCP tools, orchestrates multi-part tasks across parallel subagents, and improves its own routing from use with a no-regression ratchet.",
-  "author": { "name": "johnny882020" },
-  "homepage": "https://github.com/johnny882020/conductor",
-  "repository": "https://github.com/johnny882020/conductor",
+  "author": {
+    "name": "johnny882020"
+  },
+  "homepage": "https://github.com/johnny882020/Conductor",
+  "repository": "https://github.com/johnny882020/Conductor",
   "license": "MIT",
-  "keywords": ["orchestration", "routing", "skills", "agents", "subagents", "workflow", "productivity", "self-improving"],
-  "engines": { "claude-code": ">=2.1.0" },
+  "keywords": [
+    "orchestration",
+    "routing",
+    "skills",
+    "agents",
+    "subagents",
+    "workflow",
+    "productivity",
+    "self-improving"
+  ],
+  "engines": {
+    "claude-code": ">=2.1.332"
+  },
   "userConfig": {
     "maxCandidates": {
       "type": "number",
       "title": "Candidates per prompt",
       "description": "How many matching components Conductor ranks per prompt (1-12). The note shows up to 3 of them (8 for /conductor:conduct); the others count as suggested in stats.",
-      "default": 5
+      "default": 5,
+      "min": 1,
+      "max": 12
     },
     "minWords": {
       "type": "number",
       "title": "Minimum prompt length",
       "description": "Prompts with fewer words than this are not routed (replies like 'yes' never are).",
-      "default": 4
+      "default": 4,
+      "min": 1,
+      "max": 20
     },
     "learn": {
       "type": "boolean",
@@ -34,5 +51,8 @@
       "description": "Also show a one-line summary of each routing decision in the chat.",
       "default": false
     }
+  },
+  "network": {
+    "hosts": []
   }
 }

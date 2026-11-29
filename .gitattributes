@@ -1,0 +1,3 @@
+# Same bytes on every platform: hooks, scripts, YAML frontmatter and fixtures use LF.
+* text=auto eol=lf
+*.png binary

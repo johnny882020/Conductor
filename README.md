@@ -17,11 +17,13 @@ not which skill fits. Conductor fills that gap.
 ## Install
 
 ```bash
-/plugin marketplace add johnny882020/conductor
+/plugin marketplace add johnny882020/Conductor
 /plugin install conductor@conductor
 ```
 
-Needs Node.js 20 or newer. There are no npm dependencies.
+Needs Node.js 20 or newer and Claude Code 2.1.332 or newer. There are no npm dependencies. The
+installer may say that 4 options are "not yet set": that is fine, the defaults apply until you
+change one with `/plugin configure conductor@conductor`.
 
 ## What happens
 

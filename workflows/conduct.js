@@ -74,7 +74,9 @@ while (pending.length) {
       return agent(`${p.brief}\n\n${how}\n\n${inputs}\n\nReturn the result itself (or the paths of files you changed) and a 2-line summary.`, { label: `run ${p.id} (${p.tier || 'deep'})`, phase: 'Run', ...(model ? { model } : {}) })
     },
     (out, p) =>
-      agent(
+      !out || !String(out).trim()
+        ? { part: p, out: '', verdict: { ok: false, problems: ['The part returned nothing, so there was nothing to verify.'] } }
+        : agent(
         `Independently verify this part against its brief. Check the material itself; default to ok=false if you cannot check.\n\nBrief: ${p.brief}\n\nResult:\n${out}`,
         { label: `verify ${p.id}`, phase: 'Verify', schema: VERDICT, agentType: 'conductor:verifier' },
       ).then((v) => ({ part: p, out, verdict: v })),
