@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { formatBrief } from "./brief.mjs";
-import { confidence, DEFAULT_PARAMS, keywordsFor, queryScale, rank, synonymMap } from "./rank.mjs";
+import { confidence, DEFAULT_PARAMS, keywordsFor, nameHit, queryScale, rank, synonymMap } from "./rank.mjs";
 import { INTENT_BOOST, taskShape } from "./shape.mjs";
 import { stem, words } from "./text.mjs";
 
@@ -59,17 +59,17 @@ export function route(prompt, { index, maxCandidates = 5, minWords = 4, prior, s
       const segShape = taskShape(seg, { minWords: 1 });
       const stems = segShape.intents.flatMap((i) => INTENT_BOOST[i] ?? []);
       const results = rank(index, seg, { synonyms, prior, limit: perPart, boostStems: stems, params });
-      return { text: seg, results, conf: confidence(results, queryScale(index, seg, synonyms, params)) };
+      return { text: seg, results, conf: confidence(results, queryScale(index, seg, synonyms, params), { hit: nameHit(index, seg, results[0]?.doc, synonyms, params) }) };
     });
     const order = { high: 2, medium: 1, low: 0 };
-    const worst = parts.reduce((a, p) => (order[p.conf.level] < order[a.level] ? p.conf : a), { level: "high", value: 1 });
+    const worst = parts.reduce((a, p) => (order[p.conf.level] < order[a.level] ? p.conf : a), { level: "high", value: 1, clear: false });
     const results = parts.flatMap((p) => p.results);
     return { results, parts, shape, conf: worst, deep, text, brief: formatBrief({ parts, shape, conf: worst, total, keywords, deep, show }) };
   }
 
   const limit = deep ? 12 : maxCandidates;
   const results = rank(index, text, { synonyms, prior, limit, boostStems, params });
-  const conf = results.length ? confidence(results, queryScale(index, text, synonyms, params)) : { level: "low", value: 0 };
+  const conf = results.length ? confidence(results, queryScale(index, text, synonyms, params), { hit: nameHit(index, text, results[0].doc, synonyms, params) }) : { level: "low", value: 0, clear: false };
   const brief = formatBrief({ results, shape, conf, total, keywords, deep, show });
   return { results, shape, conf, deep, text, brief };
 }

@@ -3,8 +3,9 @@ import { test } from "node:test";
 import { compact, formatBrief, MAX_BRIEF_CHARS, sessionNote } from "../scripts/lib/brief.mjs";
 import { readConfig } from "../scripts/lib/config.mjs";
 import { buildIndex } from "../scripts/lib/index.mjs";
-import { confidence, DEFAULT_PARAMS, keywordsFor, queryScale, queryTerms, rank, synonymMap, withDefaults } from "../scripts/lib/rank.mjs";
-import { displayWords, route, slashCommand } from "../scripts/lib/route.mjs";
+import { confidence, DEFAULT_PARAMS, keywordsFor, nameHit, queryScale, queryTerms, rank, synonymMap, withDefaults } from "../scripts/lib/rank.mjs";
+import { displayWords, loadSynonyms, route, slashCommand } from "../scripts/lib/route.mjs";
+import { loadCatalogIndex } from "./routing/bench.mjs";
 import { segments, taskShape } from "../scripts/lib/shape.mjs";
 
 const E = (id, description, extra = {}) => ({ id, kind: "skill", plugin: id.split(":")[0], description, whenToUse: "", triggers: [], argHint: "", keywords: [], aliases: [], modelInvocable: true, userInvocable: true, ...extra });
@@ -52,7 +53,16 @@ test("rank: synonyms, user-only penalty, intent boost, prior, params", () => {
 test("confidence and keywords", () => {
   const r = rank(index, "pitch deck");
   assert.equal(confidence(r, queryScale(index, "pitch deck")).level, "high");
-  assert.deepEqual(confidence([], 1), { level: "low", value: 0 });
+  assert.deepEqual(confidence([], 1), { level: "low", value: 0, clear: false });
+  assert.equal(confidence([{ score: 0.1, phraseHits: 0 }], 10, { hit: true }).level, "medium", "a rare name hit lifts low to medium");
+  assert.equal(confidence([{ score: 9, phraseHits: 0 }, { score: 2, phraseHits: 0 }], 10).clear, true);
+  assert.equal(confidence([{ score: 9, phraseHits: 0 }, { score: 8.5, phraseHits: 0 }], 10).clear, false);
+  const catalog = loadCatalogIndex();
+  const pptx = catalog.docs.find((d) => d.id === "anthropic-skills:pptx");
+  assert.equal(nameHit(catalog, "create a powerpoint presentation about our results", pptx, loadSynonyms()), true, "rare synonym in the name");
+  assert.equal(nameHit(catalog, "what is a good name for a cat", pptx, loadSynonyms()), false);
+  assert.equal(nameHit(index, "the", index.docs[0]), false);
+  assert.equal(nameHit(index, "pitch", undefined), false);
   assert.equal(confidence([{ score: 0.1, phraseHits: 0 }], 10).level, "low");
   assert.equal(confidence([{ score: 3, phraseHits: 0 }], 10).level, "medium");
   assert.deepEqual(keywordsFor("tune my grandfather's piano tuning piano"), ["tune", "grandfather", "piano"]);
@@ -77,20 +87,28 @@ test("shape: trivial, single, chain, parallel, research, review, code", () => {
 
 test("brief: content, per-part lists, user-only note, low confidence, size cap", () => {
   const results = rank(index, "release package version");
-  const b = formatBrief({ results, shape: taskShape("release the package version now"), conf: { level: "low" }, total: 8, keywords: ["release"] });
+  const b = formatBrief({ results, shape: taskShape("release the package version now"), conf: { level: "low", value: 0.05 }, total: 8, keywords: ["release"] });
   assert.match(b, /^Conductor routing \(local index of 8/);
   assert.match(b, /user:only \(skill\)/);
   assert.match(b, /Only the user can start it/);
   assert.match(b, /SearchPlugins with keywords "release"/);
+  assert.doesNotMatch(formatBrief({ results, conf: { level: "low", value: 0.2 }, total: 8 }), /SearchPlugins/, "a weak but real match does not say nothing fits");
+  const clear = formatBrief({ results: rank(index, "pitch deck debug review"), conf: { level: "high", value: 0.9, clear: true }, total: 8 });
+  assert.match(clear, /An installed skill is built for this task:/);
+  assert.match(clear, /Alternatives if it does not fit: /);
+  assert.ok(clear.length < 500, `clear-winner note is short (${clear.length})`);
   const many = Array.from({ length: 40 }, () => rank(index, "deck")[0]);
   assert.ok(formatBrief({ results: many, conf: { level: "high" }, total: 8 }).length <= MAX_BRIEF_CHARS);
   const parts = [{ text: "x".repeat(300), results: Array.from({ length: 30 }, () => rank(index, "deck")[0]) }, { text: "nothing", results: [] }];
   const pb = formatBrief({ parts, conf: { level: "medium" }, total: 8 });
   assert.ok(pb.length <= MAX_BRIEF_CHARS);
-  assert.match(pb, /Part 2: "nothing"\n {2}- no strong match/);
+  assert.match(pb, /Part 2: "nothing"\n {2}- no installed component fits/);
+  const pc = formatBrief({ parts: [{ text: "deck", results: rank(index, "pitch deck debug"), conf: { clear: true } }], conf: { level: "high" }, total: 8 });
+  assert.match(pc, /Alternatives if it does not fit/);
   assert.equal(compact("one two three four", 9), "one two…");
   assert.equal(compact("short", 10), "short");
-  assert.match(sessionNote(5), /local index of 5/);
+  assert.match(sessionNote(5), /indexes the 5 installed/);
+  assert.ok(sessionNote(5).length < 400, "session note stays short");
   assert.doesNotMatch(sessionNote(5), /you must/i);
 });
 

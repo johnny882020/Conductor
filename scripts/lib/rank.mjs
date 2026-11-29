@@ -140,16 +140,37 @@ export function queryScale(index, prompt, synonyms, params = DEFAULT_PARAMS) {
   return s || 1;
 }
 
-/** high / medium / low from the top score, the score scale and the margin to the runner-up. */
-export function confidence(results, scale) {
-  if (!results.length) return { level: "low", value: 0 };
+/** Minimum rarity (IDF) for a prompt word in a candidate's own name or triggers to count as strong evidence. */
+export const NAME_HIT_IDF = 3;
+
+/**
+ * True when a rare prompt term (or its synonym) appears in the document's own name or trigger
+ * phrases. Calibrated on the seed cases: it rescues correct matches that score low on short
+ * prompts and promotes no wrong or out-of-domain ones (see docs/ab-test-2026-11-28.md).
+ */
+export function nameHit(index, prompt, doc, synonyms = new Map(), params = DEFAULT_PARAMS) {
+  if (!doc) return false;
+  const field = new Set([...doc.f.name, ...doc.f.when]);
+  for (const t of queryTerms(prompt, synonyms, params.synWeight).keys()) if (field.has(t) && idf(index, t) >= NAME_HIT_IDF) return true;
+  return false;
+}
+
+/**
+ * high / medium / low from the top score, the score scale and the margin to the runner-up.
+ * `hit` (see nameHit) lifts a low match to medium. `clear` marks one candidate as the clear winner,
+ * which lets the routing note be short and firm.
+ */
+export function confidence(results, scale, { hit = false } = {}) {
+  if (!results.length) return { level: "low", value: 0, clear: false };
   const top = results[0].score;
   const second = results[1]?.score ?? 0;
   const value = Math.min(1, top / scale);
   const margin = second ? top / second : 2;
   const phrase = results[0].phraseHits > 0;
-  const level = (value >= 0.45 && margin >= 1.15) || (phrase && value >= 0.3) ? "high" : value >= 0.22 ? "medium" : "low";
-  return { level, value: Number(value.toFixed(3)) };
+  let level = (value >= 0.45 && margin >= 1.15) || (phrase && value >= 0.3) ? "high" : value >= 0.22 ? "medium" : "low";
+  if (level === "low" && hit) level = "medium";
+  const clear = (level === "high" && margin >= 1.25) || (hit && level !== "low" && margin >= 1.3 && value >= 0.3);
+  return { level, value: Number(value.toFixed(3)), clear };
 }
 
 /** Distinct content words of the prompt (unstemmed), for SearchPlugins keyword suggestions. */

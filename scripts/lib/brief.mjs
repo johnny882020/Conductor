@@ -20,45 +20,54 @@ export function compact(text, max) {
   return `${(sp > max * 0.6 ? cut.slice(0, sp) : cut).replace(/[,;:.\s]+$/, "")}…`;
 }
 
-/**
- * Formats the note. `results` from rank(), `shape` from taskShape(), `conf` from confidence().
- * `total` is the index size. `keywords` feed a SearchPlugins hint when confidence is low.
- */
 function candidateLine(r, label, descMax, show) {
   const d = r.doc;
   const how = (HOW[d.kind] ?? HOW.tool)(d.id);
   const userOnly = d.modelInvocable === false ? " Only the user can start it: suggest they type /" + d.id + "." : "";
-  const terms = [...new Set(r.matched.map(show))].slice(0, 5);
-  const why = terms.length ? ` Matched: ${terms.join(", ")}.` : " Matched by related terms only.";
+  const terms = [...new Set(r.matched.map(show))].slice(0, 4);
+  const why = terms.length ? ` Matched: ${terms.join(", ")}.` : "";
   return `${label} ${d.id} (${d.kind}): ${compact(d.description, descMax)} Use via ${how}.${why}${userOnly}`;
 }
 
+/** How many candidates to show: one clear winner plus names of alternatives, else three. */
+export function shownCount(conf, deep) {
+  if (deep) return 8;
+  return conf?.clear ? 1 : 3;
+}
+
+const alternatives = (rs) => (rs.length ? ` Alternatives if it does not fit: ${rs.map((r) => r.doc.id).join(", ")}.` : "");
+
 /**
- * Formats the note. Either `results` (one list) or `parts` ([{text, results}], one list per part
- * of a multi-part task). `show(stem)` maps a stem back to the user's own word.
+ * Formats the note: short and firm when one candidate clearly wins, a short list otherwise.
+ * Either `results` (one list) or `parts` ([{text, results, conf}], one list per part of a
+ * multi-part task). `show(stem)` maps a stem back to the user's own word.
  */
 export function formatBrief({ results = [], parts, shape, conf, total, keywords = [], deep = false, show = (s) => s }) {
-  const lines = [];
-  lines.push(`Conductor routing (local index of ${total} skills, agents, commands and tools; these are suggestions and the choice is Claude's):`);
+  const lines = [`Conductor routing (local index of ${total} components; suggestions, Claude decides):`];
   if (parts?.length) {
-    const descMax = 110;
     parts.forEach((p, i) => {
-      lines.push(`Part ${i + 1}: "${compact(p.text, 90)}"`);
-      if (!p.results.length) lines.push("  - no strong match; do it directly or with a general-purpose subagent.");
-      p.results.forEach((r) => lines.push(candidateLine(r, "  -", descMax, show)));
+      lines.push(`Part ${i + 1}: "${compact(p.text, 80)}"`);
+      if (!p.results.length) return lines.push("  - no installed component fits; do it directly or with a general-purpose subagent.");
+      const n = p.conf?.clear && !deep ? 1 : 2;
+      p.results.slice(0, n).forEach((r) => lines.push(candidateLine(r, "  -", 100, show)));
+      if (n === 1) lines.push(`   ${alternatives(p.results.slice(1, 3)).trim()}`);
     });
+  } else if (results.length && conf?.clear && !deep) {
+    const best = results[0];
+    lines.push(`An installed ${best.doc.kind} is built for this task:`);
+    lines.push(candidateLine(best, "", 150, show).trim());
+    const alt = alternatives(results.slice(1, 3)).trim();
+    if (alt) lines.push(alt);
   } else {
-    const descMax = deep ? 120 : 160;
-    results.forEach((r, i) => lines.push(candidateLine(r, `${i + 1}.`, descMax, show)));
+    results.slice(0, shownCount(conf, deep)).forEach((r, i) => lines.push(candidateLine(r, `${i + 1}.`, deep ? 110 : 130, show)));
   }
-  if (shape?.advice) lines.push(`Task shape: ${shape.kind}. ${shape.advice}`);
+  if (shape?.advice && shape.kind !== "single") lines.push(`Task shape: ${shape.kind}. ${shape.advice}`);
   lines.push(`Match confidence: ${conf.level}.`);
-  if (conf.level === "low") {
+  if (!results.length || (conf.level === "low" && conf.value < 0.12)) {
     const kw = keywords.length ? ` with keywords ${keywords.map((k) => `"${k}"`).join(", ")}` : "";
-    lines.push(`No installed component matches strongly. If none of these fit, SearchPlugins${kw} can find a plugin to suggest, or the task can be done directly.`);
+    lines.push(`Nothing installed fits well. SearchPlugins${kw} can find a plugin to suggest, or the task can be done directly.`);
   }
   const out = lines.join("\n");
-  // Too long: drop the last candidate and try again.
   if (out.length > MAX_BRIEF_CHARS) {
     if (parts?.length && parts.some((p) => p.results.length > 1)) {
       const longest = parts.reduce((a, b) => (b.results.length > a.results.length ? b : a));
@@ -73,11 +82,8 @@ export function formatBrief({ results = [], parts, shape, conf, total, keywords 
 /** The note added once per session, describing what Conductor does. Factual, not imperative. */
 export function sessionNote(total) {
   return [
-    `Conductor is active: a local index of ${total} installed skills, agents, commands, workflows and MCP tools.`,
-    "Prompts may carry a \"Conductor routing\" note listing the best-matching components, how to start each one, a suggested task shape and a match confidence.",
-    "The candidates are suggestions computed by keyword matching; Claude decides what fits, and may ignore them.",
-    "Skills start with the Skill tool, agents with the Agent tool (subagent_type), MCP tools by name or through ToolSearch.",
-    "Independent parts of a task can run as parallel background subagents, each with a self-contained brief; an independent check can follow (conductor:verifier).",
-    "/conductor:conduct runs full orchestration for a large task. Conductor changes no permissions: every tool call still follows the user's permission mode and rules.",
+    `Conductor indexes the ${total} installed skills, agents, commands and tools.`,
+    "Prompts may carry a \"Conductor routing\" note: the best-matching components and how to start each, from keyword matching. Claude decides what fits.",
+    "Independent parts of a task can run as parallel subagents; conductor:verifier can check the result. Permissions are unchanged.",
   ].join(" ");
 }

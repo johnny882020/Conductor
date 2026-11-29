@@ -29,8 +29,9 @@ const PLAN = {
           brief: { type: 'string' },
           component: { type: 'string' },
           dependsOn: { type: 'array', items: { type: 'string' } },
+          tier: { type: 'string', enum: ['fast', 'standard', 'deep'] },
         },
-        required: ['id', 'title', 'brief', 'component', 'dependsOn'],
+        required: ['id', 'title', 'brief', 'component', 'dependsOn', 'tier'],
       },
     },
   },
@@ -47,11 +48,13 @@ const plan = await agent(
   `Plan this task for parallel execution.\n\nTask: ${task}\n\nConductor routing note (matching installed components; suggestions only):\n${routing || '(none)'}\n\n` +
     'Return the goal, 2-6 checkable success criteria, and 1-8 parts. Each part: a short id, a title, a self-contained brief ' +
     '(inputs, what to produce, what to return), the best-suited component id from the routing note or "direct", and the ids it depends on. ' +
+    'Give each part a tier: "fast" for a clear skill match or mechanical work (lookups, formatting, summaries, templates), ' +
+    '"standard" for open-ended writing, design or analysis, "deep" only for hard reasoning or architecture. ' +
     'Keep parts independent where possible. Do not run anything.',
   { label: 'plan', phase: 'Plan', schema: PLAN },
 )
 if (!plan || !plan.parts.length) return { error: 'planning failed', task }
-log(`${plan.parts.length} parts: ${plan.parts.map((p) => `${p.id} (${p.component})`).join(', ')}`)
+log(`${plan.parts.length} parts: ${plan.parts.map((p) => `${p.id} (${p.component}, ${p.tier})`).join(', ')}`)
 
 // Run parts in dependency waves; each part is verified as soon as it finishes.
 const done = {}
@@ -66,7 +69,9 @@ while (pending.length) {
     (p) => {
       const inputs = (p.dependsOn || []).filter((d) => done[d]).map((d) => `Output of ${d}:\n${done[d]}`).join('\n\n')
       const how = p.component && p.component !== 'direct' ? `Use the component ${p.component} (for a skill, load it with the Skill tool first).` : 'Do it directly.'
-      return agent(`${p.brief}\n\n${how}\n\n${inputs}\n\nReturn the result itself (or the paths of files you changed) and a 2-line summary.`, { label: `run ${p.id}`, phase: 'Run' })
+      // Cheapest model that fits: fast -> haiku, standard -> sonnet, deep -> the session's model.
+      const model = p.tier === 'fast' ? 'haiku' : p.tier === 'standard' ? 'sonnet' : undefined
+      return agent(`${p.brief}\n\n${how}\n\n${inputs}\n\nReturn the result itself (or the paths of files you changed) and a 2-line summary.`, { label: `run ${p.id} (${p.tier || 'deep'})`, phase: 'Run', ...(model ? { model } : {}) })
     },
     (out, p) =>
       agent(

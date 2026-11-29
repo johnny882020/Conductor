@@ -2,7 +2,7 @@
 
 | Version | Date | Status |
 |---|---|---|
-| 0.1.0 | 2026-11-28 | Built and tested: routing engine, hooks, self-improvement loops, orchestration skills, agents, workflow, dashboard |
+| 0.2.0 | 2026-11-29 | Built and tested: routing engine, hooks, self-improvement loops, orchestration skills, agents, workflow, dashboard |
 
 ## 1. Purpose and scope
 
@@ -99,6 +99,8 @@ The dashboard binds to 127.0.0.1 and refuses non-local Host headers (DNS rebindi
 | Benchmark top-3 / top-1 | ≥ 85% / ≥ 60% | 96.3% / 84.4% (top-5 98.5%, MRR 0.901) |
 | Skip and low-confidence cases | All pass | 4/4, 2/2 |
 | Prompt hook latency | p95 < 300 ms | Tested in CI; about 185 ms typical |
+| Offline classifier (161 prompts incl. 26 with no fitting skill) | Tracked | Accuracy 92.5%, PPV 96.2%, NPV 75.0%, AUC 0.954 |
+| Live, 4 models, 420 runs | No harm; gain where it matters | PPV and specificity 100% everywhere; Haiku accuracy 48% → 65% (p = 0.013); Sonnet +3 points; Opus and Fable unchanged |
 | Plugin manifest | `claude plugin validate --strict` | Passes |
 
 ## 8. Risks and mitigations

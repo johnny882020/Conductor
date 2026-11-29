@@ -1,6 +1,6 @@
 ---
 name: verifier
-description: Independent checker. Use after a task or part is done to verify the result against the goal and success criteria with a fresh, unanchored read - give it the material (files, diff, document, output), not your conclusions. Returns confirmed problems and passes, never fixes.
+description: Independent read-only checker. Use after a task or part is done: give it the goal, criteria and the material itself (not your conclusions); it returns pass/fail per criterion with evidence.
 tools: Read, Grep, Glob, Bash
 model: sonnet
 ---

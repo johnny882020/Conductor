@@ -49,6 +49,22 @@ permission mode, including Auto mode, applies to everything as usual.
 The shipped defaults came from this loop. On the 135-prompt benchmark it lifted held-out top-1 from
 64% to 76% and top-3 from 91% to 97%.
 
+## Does it work? Measured on four models
+
+420 live runs on 60 prompts that were never used for tuning ([full report](docs/evaluation-2026-11-29.md)):
+
+| Model | Accuracy without → with Conductor | Paired change |
+|---|---|---|
+| Haiku 5.5 | 48% → **65%** | 12 better, 2 worse, p = 0.013 |
+| Sonnet 5.5 | 55% → 58% | not significant |
+| Opus 5.5 and Fable 5.2 | 77–80%, unchanged | — |
+
+Conductor never pointed Claude to a wrong skill: PPV and specificity were 100% on every model.
+
+**Better results for less:** Haiku with Conductor beat Sonnet without it, at about 1/12 the cost.
+`/conductor:conduct` uses this by giving clear, skill-backed parts to Haiku subagents. Offline, on 161
+prompts, Conductor's routing scores 92.5% accuracy, 96% PPV and an AUC of 0.95.
+
 ## The dashboard
 
 ```bash
@@ -81,6 +97,10 @@ Skills: `/conductor:conduct`, `/conductor:explain`, `/conductor:improve`. Agents
 | `learn` | on | Record what was used, to improve. Off means nothing is recorded |
 | `showNote` | off | Also show a one-line routing summary in the chat |
 
+Optional lean mode: Conductor surfaces the relevant skills itself, so you can shrink Claude Code's own
+skill listing with `"skillListingBudgetFraction": 0.002` in `~/.claude/settings.json`. Measured
+saving: about 2–4% of tokens.
+
 ## Privacy
 
 Everything stays in the plugin's data folder on your machine:
@@ -98,7 +118,7 @@ Prompt text itself is never stored, and nothing is sent anywhere. Set `learn` to
 ## Development
 
 ```bash
-npm test          # 28 tests: unit, hooks as real processes, CLI, dashboard, benchmark gates
+npm test          # 31 tests: unit, hooks as real processes, CLI, dashboard, benchmark gates
 npm run coverage  # requires >= 90% lines (currently about 97%)
 npm run bench     # offline routing benchmark with misses
 npm run validate  # claude plugin validate --strict

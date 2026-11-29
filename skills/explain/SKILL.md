@@ -1,7 +1,8 @@
 ---
 name: explain
-description: Explain Conductor's routing - why it suggested what it did for a prompt, what it has learned, how well it is routing, and how to tune or reset it. Use when the user asks why a skill was (or was not) suggested, how Conductor works, or for its stats.
+description: Explain why Conductor suggested what it did, what it has learned, and how well it routes.
 argument-hint: "[prompt to explain]"
+disable-model-invocation: true
 ---
 
 # Explain Conductor

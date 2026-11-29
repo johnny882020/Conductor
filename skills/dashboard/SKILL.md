@@ -1,6 +1,7 @@
 ---
 name: dashboard
-description: Open the Conductor dashboard - a local page to try routing live, browse every installed skill and agent, see what Conductor has learned, and tune or undo its ranking. Use when the user asks to open, show or launch Conductor's dashboard, GUI or UI.
+description: Open the Conductor dashboard: live routing, every component, learning and tuning.
+disable-model-invocation: true
 ---
 
 # Conductor dashboard

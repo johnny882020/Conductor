@@ -1,6 +1,6 @@
 ---
 name: improve
-description: Make Conductor route better - review its misses and benchmark failures, propose synonym groups, trigger phrases and new test cases, apply the ones the user approves, and re-tune with the no-regression ratchet. Use when the user asks to improve, train or tune Conductor, or after Conductor suggested the wrong skill.
+description: Improve Conductor's routing: review its misses, propose synonyms and test cases, apply what the user approves, re-tune safely. Use when asked to improve, train or tune Conductor, or after a wrong suggestion.
 argument-hint: "[optional focus, e.g. 'design skills']"
 ---
 

@@ -21,7 +21,7 @@ function hook(script, input, extraEnv = {}) {
 test("SessionStart builds the index and adds a factual note", () => {
   const out = hook("session-start.mjs", { hook_event_name: "SessionStart", source: "startup", cwd: home });
   assert.equal(out.hookSpecificOutput.hookEventName, "SessionStart");
-  assert.match(out.hookSpecificOutput.additionalContext, /^Conductor is active: a local index of \d+/);
+  assert.match(out.hookSpecificOutput.additionalContext, /^Conductor indexes the \d+ installed/);
   assert.ok(existsSync(join(data, "index.json")));
 });
 

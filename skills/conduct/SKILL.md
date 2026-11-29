@@ -1,6 +1,6 @@
 ---
 name: conduct
-description: Full orchestration of a large or multi-part task across the best-suited installed skills, agents and tools - decompose, assign each part, run independent parts as parallel subagents, verify independently, report. Use when the user types /conductor:conduct, asks Conductor to orchestrate, or a task clearly spans several skills or domains. "ultra" runs it as a multi-agent workflow.
+description: Orchestrate a large or multi-part task: plan parts, assign the best installed skill or agent to each, run independent parts in parallel, verify, report. Use for /conductor:conduct or tasks spanning several skills; "ultra" runs it as a workflow.
 argument-hint: "[ultra] <task>"
 ---
 
@@ -24,6 +24,11 @@ the shortlist; the choice is yours.
      with a self-contained brief: the goal, the inputs, the component to use (for a skill: "load
      the `<id>` skill with the Skill tool first"), and what to return.
    - Dependent parts run in order, each getting the outputs it needs.
+   - **Pick the cheapest model that fits each part** (Agent tool `model`): `haiku` for parts with a
+     clear skill match or mechanical work (lookups, formatting, summaries, filling a template);
+     `sonnet` for open-ended writing, design or analysis; leave it unset (the session's model) only
+     for hard reasoning, architecture and the final check. Measured: Haiku with Conductor picked the
+     right skill more often than Sonnet without it, at about a twelfth of the cost.
    - A skill whose note says "only the user can start it" is suggested to the user, never forced.
 4. **Verify.** Give the finished work to the `conductor:verifier` agent with the success criteria
    and the material itself (files, diff, document), not your conclusions. Fix what it confirms.
