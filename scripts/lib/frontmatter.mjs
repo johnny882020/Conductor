@@ -77,6 +77,10 @@ export function parseYaml(yaml) {
       continue;
     }
     const key = m[1];
+    if (key === "__proto__" || key === "constructor" || key === "prototype") {
+      i++;
+      continue;
+    }
     const rest = m[2];
     const trimmed = rest.trim();
     // Block scalar: | or > with optional chomping/indent indicators.

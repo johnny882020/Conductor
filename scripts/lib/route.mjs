@@ -35,8 +35,10 @@ export function slashCommand(prompt) {
  * Routes a prompt. Options: index (required), maxCandidates, minWords, prior.
  * Returns {skip: reason} or {results, shape, conf, brief, deep, text}.
  */
+export const MAX_PROMPT_CHARS = 8000;
+
 export function route(prompt, { index, maxCandidates = 5, minWords = 4, prior, synonyms = loadSynonyms(), params = DEFAULT_PARAMS }) {
-  let text = String(prompt ?? "").trim();
+  let text = (typeof prompt === "string" ? prompt : "").slice(0, MAX_PROMPT_CHARS).trim();
   let deep = false;
   if (CONDUCT.test(text)) {
     deep = true;

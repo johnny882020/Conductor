@@ -75,7 +75,7 @@ test("ui server: localhost only, token required for changes, routes and errors",
     const bad = await fetch(base + "/api/route", { method: "POST", headers: { "x-conductor-token": token }, body: "{not json" });
     assert.equal(bad.status, 500);
     const big = await fetch(base + "/api/route", { method: "POST", headers: { "x-conductor-token": token }, body: JSON.stringify({ prompt: "x".repeat(70_000) }) });
-    assert.equal(big.status, 500);
+    assert.equal(big.status, 413);
     // DNS-rebinding guard: a foreign Host header is refused.
     const { request } = await import("node:http");
     const status = await new Promise((resolve) => request(base + "/api/summary", { headers: { host: "evil.example" } }, (res) => resolve(res.statusCode)).end());

@@ -72,9 +72,9 @@ function readCache(file) {
 }
 
 function writeCache(file, idx) {
-  mkdirSync(dirname(file), { recursive: true });
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(idx));
+  writeFileSync(tmp, JSON.stringify(idx), { mode: 0o600 });
   renameSync(tmp, file);
 }
 

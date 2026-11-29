@@ -27,15 +27,18 @@ function readJson(file, fallback) {
     return fallback;
   }
 }
+const PRIVATE = { mode: 0o600 };
+const PRIVATE_DIR = { recursive: true, mode: 0o700 };
+
 function writeJson(file, data) {
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(data));
+  writeFileSync(tmp, JSON.stringify(data), PRIVATE);
   renameSync(tmp, file);
 }
 
 /** Records what was suggested for a prompt, so a later tool use can be matched to it. */
 export function rememberSuggestion(dir, sessionId, { ids, prompt, at = Date.now() }) {
-  mkdirSync(join(dir, "sessions"), { recursive: true });
+  mkdirSync(join(dir, "sessions"), PRIVATE_DIR);
   const safe = String(sessionId || "default").replace(/[^\w.-]/g, "_").slice(0, 80);
   writeJson(join(dir, "sessions", `${safe}.json`), { ids, terms: hashedTerms(prompt), stems: [...new Set(tokens(prompt))].slice(0, 40), at, used: [] });
 }
@@ -50,12 +53,12 @@ function lastSuggestion(dir, sessionId) {
  * index), used to learn synonyms when the prompt said it differently. Returns the log record.
  */
 export function recordUse(dir, { sessionId, id, tool, at = Date.now(), nameStems = [] }) {
-  mkdirSync(dir, { recursive: true });
+  mkdirSync(dir, PRIVATE_DIR);
   const last = lastSuggestion(dir, sessionId);
   const fresh = last && at - last.at < 30 * 60_000 ? last : undefined;
   const rankIdx = fresh ? fresh.ids.indexOf(id) : -1;
   const record = { at, tool, id, suggested: rankIdx >= 0, rank: rankIdx >= 0 ? rankIdx + 1 : null };
-  appendFileSync(join(dir, "usage.jsonl"), `${JSON.stringify(record)}\n`);
+  appendFileSync(join(dir, "usage.jsonl"), `${JSON.stringify(record)}\n`, PRIVATE);
 
   // Loop 2, miss capture: every first use after a routed prompt becomes a labelled case.
   if (fresh?.stems?.length && !(fresh.used ?? []).includes(id)) {
@@ -136,11 +139,11 @@ export function componentOf(toolName, toolInput = {}) {
 
 function appendCase(dir, c) {
   const file = join(dir, "cases.jsonl");
-  appendFileSync(file, `${JSON.stringify(c)}\n`);
+  appendFileSync(file, `${JSON.stringify(c)}\n`, PRIVATE);
   // Keep the newest MAX_CASES.
   try {
     const lines = readFileSync(file, "utf8").trim().split("\n");
-    if (lines.length > MAX_CASES * 1.2) writeFileSync(file, `${lines.slice(-MAX_CASES).join("\n")}\n`);
+    if (lines.length > MAX_CASES * 1.2) writeFileSync(file, `${lines.slice(-MAX_CASES).join("\n")}\n`, PRIVATE);
   } catch {
     /* best effort */
   }
@@ -162,7 +165,7 @@ export function localSynonymGroups(dir) {
 
 /** Adds an approved synonym group to synonyms.local.json. */
 export function addLocalSynonyms(dir, group) {
-  mkdirSync(dir, { recursive: true });
+  mkdirSync(dir, PRIVATE_DIR);
   const groups = localSynonymGroups(dir);
   groups.push(group.map(String));
   writeJson(join(dir, "synonyms.local.json"), groups);

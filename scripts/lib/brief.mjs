@@ -11,9 +11,22 @@ const HOW = {
   tool: (id) => `${id} tool`,
 };
 
+/**
+ * Makes text from installed plugins safe to place in Claude's context: removes control, bidi and
+ * zero-width characters, flattens line breaks and turns angle brackets into look-alikes, so a
+ * description cannot fake a tag (</system-reminder>) or start a line of its own.
+ */
+export function clean(text) {
+  return String(text ?? "")
+    .replace(/[\u0000-\u001F\u007F-\u009F\u2028\u2029]/g, " ")
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g, "")
+    .replace(/</g, "‹")
+    .replace(/>/g, "›");
+}
+
 /** Cuts text at a word boundary with an ellipsis. */
 export function compact(text, max) {
-  const t = String(text ?? "").replace(/\s+/g, " ").trim();
+  const t = clean(text).replace(/\s+/g, " ").trim();
   if (t.length <= max) return t;
   const cut = t.slice(0, max - 1);
   const sp = cut.lastIndexOf(" ");
@@ -22,11 +35,12 @@ export function compact(text, max) {
 
 function candidateLine(r, label, descMax, show) {
   const d = r.doc;
-  const how = (HOW[d.kind] ?? HOW.tool)(d.id);
-  const userOnly = d.modelInvocable === false ? " Only the user can start it: suggest they type /" + d.id + "." : "";
-  const terms = [...new Set(r.matched.map(show))].slice(0, 4);
+  const id = compact(d.id, 120);
+  const how = (HOW[d.kind] ?? HOW.tool)(id);
+  const userOnly = d.modelInvocable === false ? " Only the user can start it: suggest they type /" + id + "." : "";
+  const terms = [...new Set(r.matched.map(show))].slice(0, 4).map((t) => compact(t, 40));
   const why = terms.length ? ` Matched: ${terms.join(", ")}.` : "";
-  return `${label} ${d.id} (${d.kind}): ${compact(d.description, descMax)} Use via ${how}.${why}${userOnly}`;
+  return `${label} ${id} (${d.kind}): ${compact(d.description, descMax)} Use via ${how}.${why}${userOnly}`;
 }
 
 /** How many candidates to show: one clear winner plus names of alternatives, else three. */
@@ -35,7 +49,7 @@ export function shownCount(conf, deep) {
   return conf?.clear ? 1 : 3;
 }
 
-const alternatives = (rs) => (rs.length ? ` Alternatives if it does not fit: ${rs.map((r) => r.doc.id).join(", ")}.` : "");
+const alternatives = (rs) => (rs.length ? ` Alternatives if it does not fit: ${rs.map((r) => compact(r.doc.id, 120)).join(", ")}.` : "");
 
 /**
  * Formats the note: short and firm when one candidate clearly wins, a short list otherwise.

@@ -2,7 +2,7 @@
 // user and project skills/agents/commands, synced account skills, and Claude Code built-ins.
 // Names follow Claude Code's own scheme ("plugin:skill", "plugin:agent", "mcp__plugin_<p>_<server>").
 
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { asList, parseFrontmatter } from "./frontmatter.mjs";
@@ -15,6 +15,21 @@ const readText = (p) => {
     return readFileSync(p, "utf8");
   } catch {
     return undefined;
+  }
+};
+/** Reads at most `max` bytes: frontmatter sits at the top, and a hostile 60 MB file stays cheap. */
+export const MAX_MARKDOWN_BYTES = 256 * 1024;
+const readHead = (p, max = MAX_MARKDOWN_BYTES) => {
+  let fd;
+  try {
+    fd = openSync(p, "r");
+    const buf = Buffer.alloc(max);
+    const n = readSync(fd, buf, 0, max, 0);
+    return buf.subarray(0, n).toString("utf8");
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
   }
 };
 const readJson = (p) => {
@@ -84,7 +99,7 @@ function entry(base) {
 }
 
 function fromMarkdown(path, kind, id, extra = {}) {
-  const text = readText(path);
+  const text = readHead(path);
   if (text === undefined) return undefined;
   const { data } = parseFrontmatter(text);
   const name = typeof data.name === "string" && data.name.trim() ? data.name.trim() : undefined;
@@ -117,7 +132,7 @@ function pathsFrom(root, value, fallback) {
 }
 
 function workflowDescription(path) {
-  const t = readText(path) ?? "";
+  const t = readHead(path, 16 * 1024) ?? "";
   const m = /description\s*:\s*(['"`])([\s\S]*?)\1/.exec(t);
   return m ? m[2].trim() : "";
 }

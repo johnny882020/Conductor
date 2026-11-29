@@ -119,8 +119,8 @@ export async function main(argv, out = (s) => process.stdout.write(`${s}\n`)) {
       const id = args.at(-1);
       const prompt = args.slice(1, -1).join(" ");
       const e = createEngine({ learn: false });
-      mkdirSync(e.dir, { recursive: true });
-      appendFileSync(join(e.dir, "cases.jsonl"), `${JSON.stringify({ at: Date.now(), stems: [...new Set(tokens(prompt))], expect: [id], source: "user" })}\n`);
+      mkdirSync(e.dir, { recursive: true, mode: 0o700 });
+      appendFileSync(join(e.dir, "cases.jsonl"), `${JSON.stringify({ at: Date.now(), stems: [...new Set(tokens(prompt))], expect: [id], source: "user" })}\n`, { mode: 0o600 });
       out(`Added a case: "${prompt}" -> ${id}.`);
       return 0;
     }

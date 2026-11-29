@@ -2,7 +2,7 @@
 // self-tuning. Binds to 127.0.0.1 only; actions that change state need the per-launch token, and
 // the Host header must be local (no DNS rebinding). No dependencies.
 
-import { randomBytes } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { createEngine, synonymsFor } from "../lib/engine.mjs";
@@ -19,12 +19,19 @@ function json(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
+/** Constant-time token check, so response timing reveals nothing about the token. */
+export function tokenMatches(given, token) {
+  const a = Buffer.from(String(given ?? ""));
+  const b = Buffer.from(String(token));
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 async function readJson(req, max = 64 * 1024) {
   let size = 0;
   const chunks = [];
   for await (const c of req) {
     size += c.length;
-    if (size > max) throw new Error("too large");
+    if (size > max) throw Object.assign(new Error("That request is too large."), { status: 413 });
     chunks.push(c);
   }
   const t = Buffer.concat(chunks).toString("utf8");
@@ -99,7 +106,7 @@ export function createUiServer({ token = randomBytes(16).toString("hex"), engine
       if (!LOCAL_HOST.test(String(req.headers.host ?? ""))) return json(res, 403, { error: "Conductor's dashboard only answers on localhost." });
       const url = new URL(req.url ?? "/", "http://localhost");
       const route = `${req.method} ${url.pathname}`;
-      if (req.method === "POST" && req.headers["x-conductor-token"] !== token) return json(res, 403, { error: "Missing or wrong dashboard token. Reopen the address printed by `conductor ui`." });
+      if (req.method === "POST" && !tokenMatches(req.headers["x-conductor-token"], token)) return json(res, 403, { error: "Missing or wrong dashboard token. Reopen the address printed by `conductor ui`." });
       switch (route) {
         case "GET /": {
           res.writeHead(200, {
@@ -133,9 +140,16 @@ export function createUiServer({ token = randomBytes(16).toString("hex"), engine
           return json(res, 404, { error: "Not found" });
       }
     } catch (e) {
+      // A rejected upload leaves unread bytes on the socket: close it rather than reuse it.
+      if (e.status === 413) res.setHeader("connection", "close");
       return json(res, e.status ?? 500, { error: e.status ? e.message : "Something went wrong; see the terminal." });
     }
   });
+  // Slow or stalled clients are cut off quickly; the dashboard only ever talks to this machine.
+  server.headersTimeout = 10_000;
+  server.requestTimeout = 15_000;
+  server.keepAliveTimeout = 5_000;
+  server.maxHeadersCount = 50;
   return { server, token };
 }
 

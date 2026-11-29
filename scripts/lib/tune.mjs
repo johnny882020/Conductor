@@ -51,9 +51,9 @@ export function loadParams(dir) {
 }
 
 function saveState(dir, state) {
-  mkdirSync(dir, { recursive: true });
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
   const tmp = `${paramsFile(dir)}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(state, null, 1));
+  writeFileSync(tmp, JSON.stringify(state, null, 1), { mode: 0o600 });
   renameSync(tmp, paramsFile(dir));
 }
 
