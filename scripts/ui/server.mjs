@@ -9,6 +9,7 @@ import { unlinkSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { dataDir, ensurePrivateDir, writePrivate } from "../lib/store.mjs";
+import { readConfig } from "../lib/config.mjs";
 import { createEngine, synonymsFor } from "../lib/engine.mjs";
 import { evaluate } from "../lib/evaluate.mjs";
 import { loadParams, rollback, tuneAndSave } from "../lib/tune.mjs";
@@ -90,7 +91,7 @@ export function api(engineFactory = () => createEngine()) {
       };
     },
     tune() {
-      const res = tuneAndSave(engine.dir, { index: engine.index, seedCases: engine.seedCases(), learnedCases: engine.learnedCases(), synonymsFor: (p) => synonymsFor(engine.dir, p) });
+      const res = tuneAndSave(engine.dir, { index: engine.index, seedCases: engine.seedCases(), learnedCases: engine.learnedCases(), synonymsFor: (p) => synonymsFor(engine.dir, p, { learn: readConfig().learn }) });
       fresh();
       return { accepted: res.accepted, ms: res.ms, evaluations: res.evaluations, before: res.record.before, after: res.record.after };
     },

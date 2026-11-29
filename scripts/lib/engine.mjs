@@ -26,10 +26,11 @@ export function synonymsFor(dir, params, { learn = true } = {}) {
 }
 
 /**
- * `learn` turns the usage prior on for routing; learned synonyms follow the user's `learn` option
- * (CLAUDE_PLUGIN_OPTION_LEARN), so switching learning off stops every learned effect.
+ * `learn` turns the usage prior on for routing and learned synonyms on; both default to the user's
+ * `learn` option (CLAUDE_PLUGIN_OPTION_LEARN), so switching learning off stops every learned effect
+ * in hooks, CLI and dashboard alike.
  */
-export function createEngine({ env = process.env, cwd, mode = "fast", learn = true, learnedSynonyms = readConfig(env).learn } = {}) {
+export function createEngine({ env = process.env, cwd, mode = "fast", learn = readConfig(env).learn, learnedSynonyms = readConfig(env).learn } = {}) {
   const roots = { ...defaultRoots(env), ...(cwd ? { cwd } : {}), builtinsFile: BUILTINS };
   const dir = dataDir(env);
   // Refuse a data folder that another user owns or that is a planted symlink: what it holds would

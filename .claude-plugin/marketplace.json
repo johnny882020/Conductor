@@ -1,13 +1,13 @@
 {
   "name": "conductor",
   "owner": { "name": "johnny882020" },
-  "metadata": { "description": "Conductor: an orchestrator for Claude Code that routes every task to the best-suited skills, agents and tools.", "version": "0.3.0" },
+  "metadata": { "description": "Conductor: an orchestrator for Claude Code that routes every task to the best-suited skills, agents and tools.", "version": "0.3.1" },
   "plugins": [
     {
       "name": "conductor",
       "source": "./",
       "description": "Routes every prompt to the best-suited installed skills, agents, commands, workflows and MCP tools, orchestrates multi-part tasks, and improves itself from use.",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "category": "productivity",
       "keywords": ["orchestration", "routing", "skills", "agents"]
     }

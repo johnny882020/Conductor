@@ -75,6 +75,29 @@ The scan also listed 7 places that no follow-up researcher reached. Each was rev
 - the improve and explain skills now treat CLI output as data and single-quote their arguments;
 - the other places are covered by the fixes above.
 
+## Attack surface analysis, 2026-11-29 (fixed in 0.3.1)
+
+A three-stage attack surface analysis of 0.3.0 (default attack surface, early reachability,
+configuration interactions) found no confirmed finding. It left some items open, because its
+independent check could not start. All of them are fixed or settled in 0.3.1. Each has a regression
+test in `test/asa-findings.test.mjs` and, where it reaches the hooks, an end-to-end probe. The
+analysis's own regression suite of default behaviour is in `attack-surface-regression/` (23 tests,
+part of `npm test`). It passed before and after these changes.
+
+| Item | What it was | Fix |
+|---|---|---|
+| F101 / F201 | A `.claude` folder above the working folder, such as `/tmp/.claude`, was read whoever owned it | Above the working folder, only folders owned by this user or root are read |
+| F301 | A dangling symlink in a custom data folder's place was tolerated | `ensurePrivateDir` checks with `lstat` before `mkdir`: a symlink or a file there is refused |
+| F302 | Plugins disabled by managed settings, or under `CLAUDE_CONFIG_DIR`, were still indexed | Managed settings are read (and win); `CLAUDE_CONFIG_DIR` is honoured. A `--settings` file is not visible to hooks |
+| F303 | Project settings were read only from the working folder | Read from every own folder up the walk and from `CLAUDE_PROJECT_DIR`, nearest wins |
+| E2 | Project- and local-scoped installs were indexed in every project | Indexed only inside their own project |
+| U1 | Two racing post-tool hooks could record one case twice | An exclusive-create marker claims each first use once |
+| M8 | `enabledPlugins: false` missed synced copies without a registry key | They are matched by plugin name |
+| Enforcement note | Ids from tool calls were stored unrestricted | `safeId()` before storing |
+| M1–M7, M9 | Option text and docs did not match the code | `maxCandidates` text corrected; `learn=off` now stops the learned prior and synonyms in the CLI and dashboard too; strict boolean and number parsing; only the upper-case option name; `--port N` only; `--no-open` and every environment variable documented in the README |
+| Verifier | Described as read-only although it has Bash | Described as editing nothing (no Write or Edit tool), running tests under your permission rules |
+| CLI | The CLI did nothing from a path with spaces or a symlinked path | Entry check compares real paths |
+
 ## Reporting
 
 Open a private security advisory on the GitHub repository.

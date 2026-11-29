@@ -2,7 +2,7 @@
 // user and project skills/agents/commands, synced account skills, and Claude Code built-ins.
 // Names follow Claude Code's own scheme ("plugin:skill", "plugin:agent", "mcp__plugin_<p>_<server>").
 
-import { closeSync, constants, existsSync, fstatSync, openSync, readdirSync, readSync, realpathSync, statSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readdirSync, readSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { asList, parseFrontmatter } from "./frontmatter.mjs";
@@ -75,9 +75,20 @@ const list = (p) => {
 /** Where to look. Overridable for tests: {claudeHome, cwd, builtinsFile}. */
 export function defaultRoots(env = process.env) {
   return {
-    claudeHome: env.CONDUCTOR_CLAUDE_HOME || join(homedir(), ".claude"),
+    claudeHome: env.CONDUCTOR_CLAUDE_HOME || env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"),
     cwd: env.CLAUDE_PROJECT_DIR || process.cwd(),
+    projectDir: env.CLAUDE_PROJECT_DIR || undefined,
   };
+}
+
+/** The home folder the project walk stops at: the parent of a ".claude" config folder, else the OS home. */
+const homeOf = (claudeHome) => (basename(claudeHome) === ".claude" ? dirname(claudeHome) : homedir());
+
+/** Claude Code's managed (administrator) settings file for this platform. */
+export function managedSettingsFile(platform = process.platform) {
+  if (platform === "darwin") return "/Library/Application Support/ClaudeCode/managed-settings.json";
+  if (platform === "win32") return "C:\\ProgramData\\ClaudeCode\\managed-settings.json";
+  return "/etc/claude-code/managed-settings.json";
 }
 
 /** Plugin root folders (they hold .claude-plugin/plugin.json) under a directory. */
@@ -294,14 +305,32 @@ function scanSyncedSkills(claudeHome) {
   return out;
 }
 
+/**
+ * Whether a .claude folder above the working directory belongs to this user or to root. Outside
+ * the home directory the walk can reach a shared folder such as /tmp, where any local user can
+ * create .claude: a folder that another user owns is not read.
+ */
+function ownFolder(p) {
+  const me = typeof process.getuid === "function" ? process.getuid() : undefined;
+  if (me === undefined) return true; // Windows: no uids
+  try {
+    const { uid } = lstatSync(p);
+    return uid === me || uid === 0;
+  } catch {
+    return false;
+  }
+}
+
 /** Project folders from cwd up to (not including) the home directory. */
 function projectFolders(cwd, home) {
   const dirs = [];
   let d = resolve(cwd);
+  const start = d;
   const stop = resolve(home);
   for (let i = 0; i < 12; i++) {
     if (d === stop) break;
-    if (isDir(join(d, ".claude"))) dirs.push(join(d, ".claude"));
+    const folder = join(d, ".claude");
+    if (isDir(folder) && (d === start || ownFolder(folder))) dirs.push(folder);
     const up = dirname(d);
     if (up === d) break;
     d = up;
@@ -344,14 +373,15 @@ function newer(a, b) {
  * paths (plus the account-synced buckets); without one, every plugin under ~/.claude/plugins except
  * marketplace clones. Each root carries its "name@marketplace" key when it is known.
  */
-export function installedPluginRoots(claudeHome) {
+export function installedPluginRoots(claudeHome, cwd = process.cwd()) {
   const pluginsDir = join(claudeHome, "plugins");
   const registry = readJson(join(pluginsDir, "installed_plugins.json"));
   const known = new Map(); // root -> key
   if (isObject(registry) && isObject(registry.plugins)) {
     for (const [key, v] of Object.entries(registry.plugins)) {
       for (const inst of Array.isArray(v) ? v : [v]) {
-        if (isObject(inst) && typeof inst.installPath === "string" && existsSync(join(inst.installPath, ".claude-plugin", "plugin.json"))) known.set(resolve(inst.installPath), key);
+        if (!isObject(inst) || typeof inst.installPath !== "string" || !inScope(inst, cwd)) continue;
+        if (existsSync(join(inst.installPath, ".claude-plugin", "plugin.json"))) known.set(resolve(inst.installPath), key);
       }
     }
     for (const r of findPluginRoots(join(pluginsDir, "synced"))) if (!known.has(resolve(r))) known.set(resolve(r), undefined);
@@ -364,15 +394,40 @@ export function installedPluginRoots(claudeHome) {
   });
 }
 
-/** Plugin keys ("name@marketplace") that a user or project settings file disables. */
-export function disabledPlugins(claudeHome, cwd) {
+/** A project- or local-scoped install counts only inside its own project (the working folder or below). */
+function inScope(inst, cwd) {
+  if (inst.scope !== "project" && inst.scope !== "local") return true;
+  if (typeof inst.projectPath !== "string" || !inst.projectPath) return false;
+  const rel = relative(resolve(inst.projectPath), resolve(cwd));
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+}
+
+/**
+ * Plugin keys ("name@marketplace") that Claude Code's settings disable, merged in Claude Code's
+ * precedence order (later wins): user settings, then each project folder from the outermost to the
+ * working folder (settings.json, then settings.local.json), then managed settings. Project folders
+ * are those of CLAUDE_PROJECT_DIR and of the walk up from the working folder, owned by this user or
+ * root. A --settings file given on the command line is not visible to a hook.
+ */
+export function disabledPlugins(claudeHome, cwd, { projectDir, managedFile = managedSettingsFile() } = {}) {
   const merged = {};
-  const files = [join(claudeHome, "settings.json"), join(resolve(cwd), ".claude", "settings.json"), join(resolve(cwd), ".claude", "settings.local.json")];
-  for (const f of files) {
+  const take = (f) => {
     const s = readJson(f);
     if (isObject(s) && isObject(s.enabledPlugins)) Object.assign(merged, s.enabledPlugins);
+  };
+  take(join(claudeHome, "settings.json"));
+  const folders = new Set(projectFolders(cwd, homeOf(claudeHome)));
+  if (projectDir) for (const f of projectFolders(projectDir, homeOf(claudeHome))) folders.add(f);
+  for (const f of [...folders].sort((a, b) => a.length - b.length)) {
+    take(join(f, "settings.json"));
+    take(join(f, "settings.local.json"));
   }
-  return new Set(Object.entries(merged).filter(([, v]) => v === false).map(([k]) => k));
+  if (managedFile) take(managedFile);
+  const keys = new Set(Object.entries(merged).filter(([, v]) => v === false).map(([k]) => k));
+  const enabledNames = new Set(Object.entries(merged).filter(([, v]) => v === true).map(([k]) => k.split("@")[0]));
+  // Plugins found without a registry key (account-synced copies) are matched by name.
+  const names = new Set([...keys].map((k) => k.split("@")[0]).filter((n) => !enabledNames.has(n)));
+  return Object.assign(keys, { names });
 }
 
 /** Runs one source's scan; a hostile or broken source is skipped instead of stopping discovery. */
@@ -388,15 +443,16 @@ const guarded = (fn, fallback) => {
  * Discovers every component. Duplicate plugin copies (several versions or synced buckets) keep the
  * highest version, or the most recently updated one when versions are equal or missing. Returns entries plus a per-source count for `conductor doctor`.
  */
-export function discover({ claudeHome, cwd, builtinsFile } = defaultRoots()) {
+export function discover({ claudeHome, cwd, builtinsFile, projectDir, managedFile } = defaultRoots()) {
   const counts = {};
   const add = (label, n) => (counts[label] = (counts[label] ?? 0) + n);
   const byPlugin = new Map();
-  const off = guarded(() => disabledPlugins(claudeHome, cwd), new Set());
-  for (const { root, key } of guarded(() => installedPluginRoots(claudeHome), [])) {
+  const off = guarded(() => disabledPlugins(claudeHome, cwd, { projectDir, ...(managedFile !== undefined ? { managedFile } : {}) }), Object.assign(new Set(), { names: new Set() }));
+  for (const { root, key } of guarded(() => installedPluginRoots(claudeHome, cwd), [])) {
     if (key && off.has(key)) continue;
     const p = guarded(() => scanPlugin(root), undefined);
     if (!p) continue;
+    if (!key && off.names.has(p.plugin)) continue;
     const prev = byPlugin.get(p.plugin);
     if (!prev || newer(p, prev)) byPlugin.set(p.plugin, p);
   }
@@ -412,7 +468,7 @@ export function discover({ claudeHome, cwd, builtinsFile } = defaultRoots()) {
   const synced = guarded(() => scanSyncedSkills(claudeHome), []);
   entries.push(...synced);
   add("account skills", synced.length);
-  for (const dir of guarded(() => projectFolders(cwd, dirname(claudeHome)), [])) {
+  for (const dir of guarded(() => projectFolders(cwd, homeOf(claudeHome)), [])) {
     const proj = guarded(() => scanClaudeFolder(dir, "project"), []);
     entries.push(...proj);
     add("project components", proj.length);

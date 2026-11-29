@@ -1,7 +1,7 @@
 {
   "name": "conductor",
   "displayName": "Conductor",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Routes every prompt to the best-suited installed skills, agents, commands, workflows and MCP tools, orchestrates multi-part tasks across parallel subagents, and improves its own routing from use with a no-regression ratchet.",
   "author": { "name": "johnny882020" },
   "homepage": "https://github.com/johnny882020/conductor",
@@ -13,7 +13,7 @@
     "maxCandidates": {
       "type": "number",
       "title": "Candidates per prompt",
-      "description": "How many matching components the routing note lists (1-12).",
+      "description": "How many matching components Conductor ranks per prompt (1-12). The note shows up to 3 of them (8 for /conductor:conduct); the others count as suggested in stats.",
       "default": 5
     },
     "minWords": {

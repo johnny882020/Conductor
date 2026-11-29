@@ -69,6 +69,7 @@ prompts, Conductor's routing scores 92.5% accuracy, 96% PPV and an AUC of 0.95.
 
 ```bash
 /conductor:dashboard          # or, from a clone: npm run ui
+node scripts/cli.mjs ui --port 4712 --no-open   # another port; print the address without opening a browser
 ```
 
 The dashboard runs on your own machine and has three views:
@@ -87,7 +88,8 @@ dashboard prints (after `#t=`) and opens for you, so keep that address to yourse
 `report [--json]` · `synonyms add a,b,c` · `cases add "<prompt>" <id>` · `ui` · `index`
 
 Skills: `/conductor:conduct`, `/conductor:explain`, `/conductor:improve`. Agents: `conductor:conductor`
-(orchestrator) and `conductor:verifier` (an independent, read-only check).
+(orchestrator) and `conductor:verifier` (an independent check: it has no Write or Edit tool and
+changes nothing, but it can run tests through Bash under your permission rules).
 
 ## Options
 
@@ -118,12 +120,38 @@ a symlink.
 | `cases.jsonl` | Stemmed words, e.g. "slid deck investor", and the component used |
 | `params.json` | The tuned ranking weights |
 
-Prompt text itself is never stored, and nothing is sent anywhere. Set `learn` to off to record nothing.
+Prompt text itself is never stored, and nothing is sent anywhere. Set `learn` to off to record
+nothing and to stop every learned effect (usage prior and learned synonyms) in the hooks, the CLI
+and the dashboard.
+
+## Which plugins are indexed
+
+Only plugins Claude Code installed: the entries of `~/.claude/plugins/installed_plugins.json`
+(project- and local-scoped installs only inside their own project), or, without that registry,
+`plugins/cache/` and the account-synced copies. Marketplace clones are never read. A plugin set to
+`false` in `enabledPlugins` is left out, from user settings, the project's `.claude/settings.json`
+and `settings.local.json` (in the working folder, its parents and `CLAUDE_PROJECT_DIR`, nearest
+wins) and managed settings (which win over all). A `--settings` file given on Claude Code's command
+line is not visible to hooks, so it cannot be honoured. Project `.claude` folders above the working
+folder are read only when you or root own them.
+
+## Environment variables
+
+| Variable | Effect |
+|---|---|
+| `CLAUDE_PLUGIN_DATA` | Set by Claude Code for hooks; the data folder. Skills pass it to the CLI as `CONDUCTOR_DATA` |
+| `CONDUCTOR_DATA` | The data folder for the CLI and dashboard. It must be a private folder of yours: Conductor refuses one that another user owns, or a symlink or file in its place |
+| `CLAUDE_CONFIG_DIR` | Claude Code's configuration folder, used instead of `~/.claude` |
+| `CONDUCTOR_CLAUDE_HOME` | Overrides the configuration folder for Conductor only (tests) |
+| `XDG_STATE_HOME` | Base of the standalone data folder (`$XDG_STATE_HOME/conductor`) |
+| `CLAUDE_PROJECT_DIR` | Set by Claude Code; the project whose `.claude` folder and settings are read |
+| `CONDUCTOR_DEBUG` | When set, hooks print the error to stderr instead of failing silently |
+| `CLAUDE_PLUGIN_OPTION_<KEY>` | The plugin options, set by Claude Code from your settings (`MAXCANDIDATES`, `MINWORDS`, `LEARN`, `SHOWNOTE`). A value that is empty or not understood keeps its default; booleans take true/1/yes/on and false/0/no/off |
 
 ## Development
 
 ```bash
-npm test          # 55 tests: unit, hooks as real processes, CLI, dashboard, benchmark gates
+npm test          # 88 tests: unit, hooks as real processes, CLI, dashboard, benchmark gates
 npm run coverage  # requires >= 90% lines (currently about 97%)
 npm run bench     # offline routing benchmark with misses
 npm run validate  # claude plugin validate --strict

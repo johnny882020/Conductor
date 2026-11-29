@@ -10,12 +10,14 @@
 //   report [--json]                misses and tuning history, for /conductor:improve
 //   synonyms add a,b,c             add an approved synonym group (local)
 //   cases add "<prompt>" <id>      add a labelled case (local)
-//   ui [--port N]                  open the Conductor dashboard
+//   ui [--port N] [--no-open]      open the Conductor dashboard (--no-open: print the address only)
 //   export-catalog <file>          names and descriptions only, for the offline benchmark
 
-import { writeFileSync } from "node:fs";
+import { realpathSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { defaultRoots, discover } from "./lib/discover.mjs";
+import { readConfig } from "./lib/config.mjs";
 import { BUILTINS, createEngine, synonymsFor } from "./lib/engine.mjs";
 import { evaluate } from "./lib/evaluate.mjs";
 import { tokens } from "./lib/text.mjs";
@@ -83,7 +85,7 @@ export async function main(argv, out = (s) => process.stdout.write(`${s}\n`)) {
     }
     case "tune": {
       const e = createEngine({ learn: false });
-      const res = tuneAndSave(e.dir, { index: e.index, seedCases: e.seedCases(), learnedCases: e.learnedCases(), synonymsFor: (p) => synonymsFor(e.dir, p) });
+      const res = tuneAndSave(e.dir, { index: e.index, seedCases: e.seedCases(), learnedCases: e.learnedCases(), synonymsFor: (p) => synonymsFor(e.dir, p, { learn: readConfig().learn }) });
       if (!quiet) {
         out(`Tuned in ${res.ms} ms over ${res.evaluations} evaluations: ${res.accepted ? "accepted" : "kept the current parameters (no safe improvement)"}.`);
         out(`  before: ${line(res.before.seed)} | held-out top-1 ${pct(res.before.holdout.recall1)}, top-3 ${pct(res.before.holdout.recall3)}`);
@@ -133,7 +135,8 @@ export async function main(argv, out = (s) => process.stdout.write(`${s}\n`)) {
     }
     case "ui": {
       const { startUi } = await import("./ui/server.mjs");
-      const port = Number(rest[rest.indexOf("--port") + 1]) || 4711;
+      const i = rest.indexOf("--port");
+      const port = i >= 0 && /^\d{1,5}$/.test(rest[i + 1] ?? "") ? Number(rest[i + 1]) : 4711;
       await startUi({ port, open: !flags.has("--no-open"), out });
       return 0;
     }
@@ -154,11 +157,18 @@ export async function main(argv, out = (s) => process.stdout.write(`${s}\n`)) {
 const summary = (m) => ({ cases: m.cases, top1: m.recall1, top3: m.recall3, top5: m.recall5, mrr: m.mrr, skip: `${m.skipOk}/${m.skipCases}`, low: `${m.lowOk}/${m.lowCases}` });
 
 function usage(out, code = 2) {
-  out("usage: conductor index | route \"<prompt>\" [--deep] [--json] | doctor | stats | bench | tune | rollback | report [--json] | synonyms add a,b,c | cases add \"<prompt>\" <id> | ui [--port N] | export-catalog <file>");
+  out("usage: conductor index | route \"<prompt>\" [--deep] [--json] | doctor | stats | bench | tune | rollback | report [--json] | synonyms add a,b,c | cases add \"<prompt>\" <id> | ui [--port N] [--no-open] | export-catalog <file>");
   return code;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+const isMain = (() => {
+  try {
+    return Boolean(process.argv[1]) && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1]);
+  } catch {
+    return false;
+  }
+})();
+if (isMain) {
   try {
     process.exitCode = await main(process.argv.slice(2));
   } catch (e) {

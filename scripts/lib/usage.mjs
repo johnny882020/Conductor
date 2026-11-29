@@ -6,9 +6,9 @@
 // Boosts decay with a 30-day half-life so old habits fade. Turn all of it off with learn=false.
 
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import { appendPrivate, ensurePrivateDir, writeJsonPrivate, writePrivate } from "./store.mjs";
+import { appendPrivate, claimOnce, ensurePrivateDir, writeJsonPrivate, writePrivate } from "./store.mjs";
 import { tokens } from "./text.mjs";
 
 export const HALF_LIFE_DAYS = 30;
@@ -33,12 +33,24 @@ function readJson(file, fallback) {
 }
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const writeJson = (file, data) => writeJsonPrivate(file, data);
-const sessionFile = (dir, sessionId) => join(dir, "sessions", `${String(sessionId || "default").replace(/[^\w.-]/g, "_").slice(0, 80)}.json`);
+const sessionKey = (sessionId) => String(sessionId || "default").replace(/[^\w.-]/g, "_").slice(0, 80);
+const sessionFile = (dir, sessionId) => join(dir, "sessions", `${sessionKey(sessionId)}.json`);
+/** One marker per (session, prompt, component): created exclusively, so a race records one case. */
+const useMarker = (dir, sessionId, at, id) => join(dir, "sessions", `${sessionKey(sessionId)}.${createHash("sha256").update(`${at}|${id}`).digest("hex").slice(0, 16)}.used`);
+function clearMarkers(dir, sessionId) {
+  const prefix = `${sessionKey(sessionId)}.`;
+  try {
+    for (const f of readdirSync(join(dir, "sessions"))) if (f.startsWith(prefix) && f.endsWith(".used")) unlinkSync(join(dir, "sessions", f));
+  } catch {
+    /* best effort */
+  }
+}
 
 /** Records what was suggested for a prompt, so a later tool use can be matched to it. */
 export function rememberSuggestion(dir, sessionId, { ids, prompt, at = Date.now() }) {
   ensurePrivateDir(dir);
   ensurePrivateDir(join(dir, "sessions"));
+  clearMarkers(dir, sessionId);
   writeJson(sessionFile(dir, sessionId), { ids, terms: hashedTerms(prompt), stems: [...new Set(tokens(prompt))].slice(0, 40), at, used: [] });
 }
 
@@ -65,7 +77,15 @@ export function recordUse(dir, { sessionId, id, tool, at = Date.now(), nameStems
   learned.synonyms = learned.synonyms && typeof learned.synonyms === "object" ? learned.synonyms : {};
 
   // Loop 2, miss capture: every first use after a routed prompt becomes a labelled case.
-  const firstUse = Boolean(fresh?.stems?.length) && !(fresh.used ?? []).includes(id);
+  let firstUse = Boolean(fresh?.stems?.length) && !(fresh.used ?? []).includes(id);
+  if (firstUse) {
+    try {
+      ensurePrivateDir(join(dir, "sessions"));
+      firstUse = claimOnce(useMarker(dir, sessionId, fresh.at, id));
+    } catch {
+      firstUse = false;
+    }
+  }
   if (firstUse) {
     appendCase(dir, { at, stems: fresh.stems.slice(0, 40), expect: [id], hit: record.rank === 1, rank: record.rank });
     try {

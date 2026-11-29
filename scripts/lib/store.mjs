@@ -35,7 +35,7 @@ const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
 export function dataDir(env = process.env, home = homedir()) {
   if (env.CLAUDE_PLUGIN_DATA) return env.CLAUDE_PLUGIN_DATA;
   if (env.CONDUCTOR_DATA) return env.CONDUCTOR_DATA;
-  const claudeHome = env.CONDUCTOR_CLAUDE_HOME || join(home, ".claude");
+  const claudeHome = env.CONDUCTOR_CLAUDE_HOME || env.CLAUDE_CONFIG_DIR || join(home, ".claude");
   const pluginData = join(claudeHome, "plugins", "data", PLUGIN_DATA_ID);
   if (existsSync(pluginData)) return pluginData;
   return join(env.XDG_STATE_HOME || join(home, ".local", "state"), "conductor");
@@ -49,7 +49,16 @@ export class UnsafeDataDir extends Error {}
  * Throws UnsafeDataDir for a folder someone else owns or a symlink planted in its place.
  */
 export function ensurePrivateDir(dir) {
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  // lstat first: a symlink (even a dangling one, where mkdir would fail with an ordinary error)
+  // or a file in the folder's place is refused outright, never tolerated.
+  let pre;
+  try {
+    pre = lstatSync(dir);
+  } catch (e) {
+    if (e.code !== "ENOENT") throw e;
+  }
+  if (pre && !pre.isDirectory()) throw new UnsafeDataDir(`Conductor's data folder ${dir} is not a real directory.`);
+  if (!pre) mkdirSync(dir, { recursive: true, mode: 0o700 });
   const st = lstatSync(dir);
   if (!st.isDirectory()) throw new UnsafeDataDir(`Conductor's data folder ${dir} is not a real directory.`);
   const me = uid();
@@ -105,5 +114,19 @@ export function appendPrivate(file, text) {
     writeSync(fd, text);
   } finally {
     closeSync(fd);
+  }
+}
+
+/**
+ * Claims a one-time marker: true for the first caller only, even when several processes race
+ * (exclusive create). Used so that one prompt's first use of a component is learned exactly once.
+ */
+export function claimOnce(file) {
+  try {
+    closeSync(openSync(file, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NOFOLLOW, 0o600));
+    return true;
+  } catch (e) {
+    if (e.code === "EEXIST") return false;
+    throw e;
   }
 }

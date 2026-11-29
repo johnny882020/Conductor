@@ -4,6 +4,7 @@
 |---|---|---|
 | 0.2.0 | 2026-11-29 | Built and tested: routing engine, hooks, self-improvement loops, orchestration skills, agents, workflow, dashboard |
 | 0.3.0 | 2026-11-29 | Security release: all 16 findings of a Claude Security scan fixed (see `docs/security.md`) |
+| 0.3.1 | 2026-11-29 | Attack surface analysis items fixed: ancestor-folder ownership, managed and project settings, install scope, race-free learning, strict options |
 
 ## 1. Purpose and scope
 
@@ -98,7 +99,7 @@ The dashboard binds to 127.0.0.1 and refuses non-local Host headers (DNS rebindi
 
 | Measure | Gate | Result |
 |---|---|---|
-| Line coverage (`scripts/`) | ≥ 90% | 96.9% (55 tests: unit, hooks as real processes, CLI, dashboard, security regressions) |
+| Line coverage (`scripts/`) | ≥ 90% | 97.1% (88 tests: unit, hooks as real processes, CLI, dashboard, security regressions, attack-surface regression suite) |
 | Benchmark top-3 / top-1 | ≥ 85% / ≥ 60% | 96.3% / 84.4% (top-5 98.5%, MRR 0.901) |
 | Skip and low-confidence cases | All pass | 4/4, 2/2 |
 | Prompt hook latency | p95 < 300 ms | Tested in CI; about 185 ms typical |

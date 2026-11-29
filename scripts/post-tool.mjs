@@ -5,6 +5,7 @@
 import { readConfig } from "./lib/config.mjs";
 import { readHookInput, safely } from "./lib/hookio.mjs";
 import { createEngine } from "./lib/engine.mjs";
+import { safeId } from "./lib/safe.mjs";
 import { componentOf, recordUse } from "./lib/usage.mjs";
 
 await safely(async () => {
@@ -12,7 +13,9 @@ await safely(async () => {
   const input = readHookInput();
   const raw = componentOf(input.tool_name, input.tool_input);
   if (!raw) return;
-  const id = String(raw).replace(/^\//, "");
+  // Ids from tool calls get the same restriction as discovered ids before anything stores them.
+  const id = safeId(typeof raw === "string" ? raw.replace(/^\//, "") : "");
+  if (!id) return;
   let nameStems = [];
   try {
     const { index } = createEngine({ cwd: input.cwd, learn: false });
