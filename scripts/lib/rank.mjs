@@ -34,12 +34,24 @@ export function withDefaults(input) {
   };
 }
 
-/** Builds a stemmed synonym map from groups like [["deck","slides","pptx"], ...]. */
+/** Synonyms kept per stem, and words read per group: learned groups cannot blow up routing. */
+export const MAX_SYNONYMS_PER_STEM = 50;
+const MAX_GROUP_WORDS = 12;
+
+/** Builds a stemmed synonym map from groups like [["deck","slides","pptx"], ...]. Linear in the groups' size. */
 export function synonymMap(groups, into = new Map()) {
-  for (const g of groups ?? []) {
-    const stems = [...new Set(g.flatMap((w) => tokens(w)))];
-    for (const s of stems) into.set(s, [...new Set([...(into.get(s) ?? []), ...stems.filter((x) => x !== s)])]);
+  const sets = new Map();
+  for (const [k, v] of into) sets.set(k, new Set(v));
+  for (const g of Array.isArray(groups) ? groups : []) {
+    if (!Array.isArray(g)) continue;
+    const stems = [...new Set(g.slice(0, MAX_GROUP_WORDS).flatMap((w) => tokens(String(w).slice(0, 64))))];
+    for (const s of stems) {
+      let set = sets.get(s);
+      if (!set) sets.set(s, (set = new Set()));
+      for (const x of stems) if (x !== s && set.size < MAX_SYNONYMS_PER_STEM) set.add(x);
+    }
   }
+  for (const [k, set] of sets) into.set(k, [...set]);
   return into;
 }
 

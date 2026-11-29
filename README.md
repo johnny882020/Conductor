@@ -77,8 +77,9 @@ The dashboard runs on your own machine and has three views:
 - **Orchestra:** every component, grouped by plugin.
 - **Practice log:** what was learned, routing quality, *Tune now* / *Undo last tune*, and *Teach it a word*.
 
-It binds to 127.0.0.1 only and checks the Host header, and anything that changes state needs a
-per-launch token.
+It binds to 127.0.0.1 only and checks the Host header. Every request to its API, reads included,
+needs a per-launch access key. The key is never served by the page: it is in the address the
+dashboard prints (after `#t=`) and opens for you, so keep that address to yourself.
 
 ## Commands
 
@@ -103,11 +104,15 @@ saving: about 2–4% of tokens.
 
 ## Privacy
 
-Everything stays in the plugin's data folder on your machine:
+Everything stays in the plugin's data folder on your machine: `${CLAUDE_PLUGIN_DATA}`
+(`~/.claude/plugins/data/conductor-conductor`). Run standalone, the CLI uses that folder if it
+exists, else `~/.local/state/conductor`, never a shared folder such as `/tmp`. The folder is
+private to you (0700, files 0600), and Conductor refuses a folder that someone else owns or that is
+a symlink.
 
 | File | What it holds |
 |---|---|
-| `index.json` | Component names and descriptions |
+| `index-<project>.json` | Component names and descriptions, one cache per project |
 | `usage.jsonl` | Which component was used and whether it was suggested |
 | `learned.json` | Hashed terms and synonym counts |
 | `cases.jsonl` | Stemmed words, e.g. "slid deck investor", and the component used |
@@ -118,7 +123,7 @@ Prompt text itself is never stored, and nothing is sent anywhere. Set `learn` to
 ## Development
 
 ```bash
-npm test          # 31 tests: unit, hooks as real processes, CLI, dashboard, benchmark gates
+npm test          # 55 tests: unit, hooks as real processes, CLI, dashboard, benchmark gates
 npm run coverage  # requires >= 90% lines (currently about 97%)
 npm run bench     # offline routing benchmark with misses
 npm run validate  # claude plugin validate --strict

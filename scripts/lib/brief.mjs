@@ -1,5 +1,9 @@
 // The routing note added to Claude's context: short, factual, under the hook size cap.
 
+import { clean } from "./safe.mjs";
+
+export { clean };
+
 export const MAX_BRIEF_CHARS = 2000;
 
 const HOW = {
@@ -10,19 +14,6 @@ const HOW = {
   mcp: (id) => `MCP tools ${id}__* (ToolSearch "${id.replace(/^mcp__/, "").replace(/_/g, " ")}" if not loaded)`,
   tool: (id) => `${id} tool`,
 };
-
-/**
- * Makes text from installed plugins safe to place in Claude's context: removes control, bidi and
- * zero-width characters, flattens line breaks and turns angle brackets into look-alikes, so a
- * description cannot fake a tag (</system-reminder>) or start a line of its own.
- */
-export function clean(text) {
-  return String(text ?? "")
-    .replace(/[\u0000-\u001F\u007F-\u009F\u2028\u2029]/g, " ")
-    .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g, "")
-    .replace(/</g, "‹")
-    .replace(/>/g, "›");
-}
 
 /** Cuts text at a word boundary with an ellipsis. */
 export function compact(text, max) {

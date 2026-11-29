@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { main } from "../scripts/cli.mjs";
+import { indexFile } from "../scripts/lib/index.mjs";
 import { fakeClaudeHome, tmp } from "./helpers.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -22,7 +23,7 @@ test("SessionStart builds the index and adds a factual note", () => {
   const out = hook("session-start.mjs", { hook_event_name: "SessionStart", source: "startup", cwd: home });
   assert.equal(out.hookSpecificOutput.hookEventName, "SessionStart");
   assert.match(out.hookSpecificOutput.additionalContext, /^Conductor indexes the \d+ installed/);
-  assert.ok(existsSync(join(data, "index.json")));
+  assert.ok(existsSync(indexFile(data, home)), "one index cache per project");
 });
 
 test("UserPromptSubmit adds a routing note, never a permission decision, and skips trivial prompts", () => {

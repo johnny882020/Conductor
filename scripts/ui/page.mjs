@@ -1,19 +1,17 @@
 // The dashboard page: one HTML shell, one stylesheet, one script. No external fonts, images or CDNs.
 
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-
 export const BATON_SVG = `<svg class="baton" viewBox="0 0 120 120" aria-hidden="true">
   <path class="beat" d="M60 18 C60 18 58 70 60 86 C62 70 30 62 28 64 C40 70 92 66 94 62 C86 58 62 26 60 18" />
   <circle class="tip" r="3.4" cx="60" cy="18" />
 </svg>`;
 
-export function pageHtml(token) {
+/** The page shell. It holds no secret: the token comes from the address the user was given. */
+export function pageHtml() {
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="conductor-token" content="${esc(token)}">
 <title>Conductor</title>
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#2A1636"/><path d="M8 25 L24 7" stroke="#E0AE4C" stroke-width="2.6" stroke-linecap="round"/><circle cx="24" cy="7" r="2.4" fill="#F7F6FB"/></svg>')}">
 <link rel="stylesheet" href="/app.css">
@@ -235,10 +233,18 @@ button:disabled{opacity:.55;cursor:progress}
 
 export const APP_JS = `
 "use strict";
-const TOKEN = document.querySelector('meta[name="conductor-token"]').content;
+// The per-launch token travels in the address fragment (#t=...), which is never sent to a server
+// or logged. It is kept for this tab only and removed from the address bar.
+const TOKEN = (() => {
+  const m = /(?:^#|&)t=([0-9a-f]{16,128})/.exec(location.hash);
+  let t = m ? m[1] : "";
+  try { if (t) sessionStorage.setItem("conductor-token", t); else t = sessionStorage.getItem("conductor-token") || ""; } catch (e) { /* storage off: keep it in memory */ }
+  if (m) history.replaceState(null, "", location.pathname);
+  return t;
+})();
 const $ = (s) => document.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => { const n = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === "class") n.className = v; else if (k === "text") n.textContent = v; else n.setAttribute(k, v); } for (const c of kids) if (c) n.append(c); return n; };
-const api = async (path, body) => { const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json", "x-conductor-token": TOKEN }, body: JSON.stringify(body) }); const j = await r.json(); if (!r.ok) throw new Error(j.error || "Request failed"); return j; };
+const api = async (path, body) => { const r = await fetch(path, body === undefined ? { headers: { "x-conductor-token": TOKEN } } : { method: "POST", headers: { "content-type": "application/json", "x-conductor-token": TOKEN }, body: JSON.stringify(body) }); const j = await r.json(); if (!r.ok) throw new Error(j.error || "Request failed"); return j; };
 const pct = (x) => Math.round(x * 100) + "%";
 
 const FORMS = {

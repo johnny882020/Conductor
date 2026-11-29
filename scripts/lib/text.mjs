@@ -9,6 +9,25 @@ const STOP = new Set(
   set up do doing give show today month week year now quick quickly simple good best really one two`.split(/\s+/),
 );
 
+/** Longest word kept: no real word is longer, and a hostile 260k-character "word" stays cheap. */
+export const MAX_WORD_CHARS = 64;
+const isPH = (c) => c === "+" || c === "#";
+
+/**
+ * Trims leading and trailing runs of + and #, keeping a trailing "#" or "++" (c#, c++). Index loops,
+ * not /[+#]+$/, which backtracks quadratically on long runs.
+ */
+function trimPlusHash(w) {
+  let a = 0;
+  while (a < w.length && isPH(w[a])) a++;
+  let b = w.length;
+  while (b > a && isPH(w[b - 1])) b--;
+  const lead = w.slice(0, a);
+  const tail = w.slice(b);
+  const keep = (m) => (m === "#" || m === "++" ? m : "");
+  return (keep(lead) + w.slice(a, b) + keep(tail)).slice(0, MAX_WORD_CHARS);
+}
+
 /** Lower-case words of 2+ characters (letters, digits), splitting camelCase and kebab-case. */
 export function words(text) {
   return String(text ?? "")
@@ -17,7 +36,7 @@ export function words(text) {
     .normalize("NFKD")
     .replace(/[̀-ͯ]/g, "")
     .split(/[^\p{L}\p{N}+#]+/u)
-    .map((w) => w.replace(/^[+#]+|[+#]+$/g, (m) => (m === "#" || m === "++" ? m : "")))
+    .map(trimPlusHash)
     .filter((w) => w.length >= 2 || /^\p{N}$/u.test(w));
 }
 

@@ -61,10 +61,10 @@ test("index: fields, df, phrases; cache fast/fresh and fingerprint", () => {
   const data = tmp("conductor-data-");
   const env = { CONDUCTOR_DATA: data };
   const roots = { claudeHome: claude, cwd: project };
-  assert.equal(indexExists(env), false);
+  assert.equal(indexExists(env, project), false);
   const first = loadIndex({ roots, env, mode: "fast" });
   assert.equal(first.rebuilt, true);
-  assert.equal(indexExists(env), true);
+  assert.equal(indexExists(env, project), true);
   assert.equal(dataDir(env), data);
   const doc = first.index.docs.find((d) => d.id === "deckmaker:pitch-deck");
   assert.ok(doc.f.name.includes("pitch"));
@@ -77,7 +77,10 @@ test("index: fields, df, phrases; cache fast/fresh and fingerprint", () => {
   assert.equal(loadIndex({ roots, env, mode: "fast", maxAgeMs: -1 }).rebuilt, false, "stale cache, same fingerprint");
   assert.notEqual(fingerprint([{ id: "a" }]), fingerprint([{ id: "b" }]));
   assert.equal(buildIndex([]).n, 0);
-  assert.ok(dataDir({}).endsWith("conductor-data"));
+  // No shared temp folder: per-user state folder, or Claude Code's own folder for the plugin.
+  assert.equal(dataDir({}, "/home/u"), "/home/u/.local/state/conductor");
+  assert.equal(dataDir({ XDG_STATE_HOME: "/x" }, "/home/u"), "/x/conductor");
+  assert.ok(!dataDir({}).startsWith("/tmp"));
 });
 
 test("compareVersions", () => {

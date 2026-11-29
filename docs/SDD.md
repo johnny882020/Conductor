@@ -3,6 +3,7 @@
 | Version | Date | Status |
 |---|---|---|
 | 0.2.0 | 2026-11-29 | Built and tested: routing engine, hooks, self-improvement loops, orchestration skills, agents, workflow, dashboard |
+| 0.3.0 | 2026-11-29 | Security release: all 16 findings of a Claude Security scan fixed (see `docs/security.md`) |
 
 ## 1. Purpose and scope
 
@@ -75,11 +76,11 @@ Loop 3 produced the shipped defaults: held-out top-1 rose from 63.6% to 75.8% an
 
 ## 6. Data and privacy
 
-All state lives in `${CLAUDE_PLUGIN_DATA}` on the local machine:
+All state lives in `${CLAUDE_PLUGIN_DATA}` on the local machine. Skills pass it to the CLI as `CONDUCTOR_DATA`, because the Bash tool does not export it; run standalone, the CLI uses `~/.claude/plugins/data/conductor-conductor` if present, else `~/.local/state/conductor`, never a shared temp folder. `store.mjs` is the only writer: it refuses a folder another user owns or a symlink, keeps folders 0700 and files 0600, writes through random-named exclusive temp files, and appends without following links:
 
 | File | Contents |
 |---|---|
-| `index.json` | Component index |
+| `index-<hash of project>.json` | Component index, one per project (20 kept) |
 | `sessions/*.json` | Last suggestions |
 | `usage.jsonl` | Component used, suggested, rank |
 | `learned.json` | Hashed terms and synonym counts |
@@ -89,13 +90,15 @@ All state lives in `${CLAUDE_PLUGIN_DATA}` on the local machine:
 
 Prompt text, file contents and tool inputs and outputs are never stored, and nothing is sent anywhere. `learn=false` stops every learning write.
 
-The dashboard binds to 127.0.0.1 and refuses non-local Host headers (DNS rebinding). Every state-changing request needs a per-launch token, and the page has a strict CSP with no external resources.
+Discovery indexes only installed plugins (the installed-plugins registry when present, never marketplace clones) and skips plugins disabled in `enabledPlugins`. Untrusted text is bounded: regular files only, 256 KB per Markdown file, 1 MB per JSON file, manifest paths kept inside the plugin, 8 KB per frontmatter line, linear-time parsing, and ids limited to safe characters. Everything printed for Claude or a terminal goes through `clean()`.
+
+The dashboard binds to 127.0.0.1 and refuses non-local Host headers (DNS rebinding). Every API request, reads included, needs a 128-bit per-launch token that the page never serves: it travels in the address fragment and a private launcher file. The page has a strict CSP with no external resources.
 
 ## 7. Quality
 
 | Measure | Gate | Result |
 |---|---|---|
-| Line coverage (`scripts/`) | ≥ 90% | 97.3% (28 tests: unit, hooks as real processes, CLI, dashboard) |
+| Line coverage (`scripts/`) | ≥ 90% | 96.9% (55 tests: unit, hooks as real processes, CLI, dashboard, security regressions) |
 | Benchmark top-3 / top-1 | ≥ 85% / ≥ 60% | 96.3% / 84.4% (top-5 98.5%, MRR 0.901) |
 | Skip and low-confidence cases | All pass | 4/4, 2/2 |
 | Prompt hook latency | p95 < 300 ms | Tested in CI; about 185 ms typical |

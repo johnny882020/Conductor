@@ -13,7 +13,7 @@
 //   ui [--port N]                  open the Conductor dashboard
 //   export-catalog <file>          names and descriptions only, for the offline benchmark
 
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { defaultRoots, discover } from "./lib/discover.mjs";
 import { BUILTINS, createEngine, synonymsFor } from "./lib/engine.mjs";
@@ -21,6 +21,12 @@ import { evaluate } from "./lib/evaluate.mjs";
 import { tokens } from "./lib/text.mjs";
 import { loadParams, rollback, tuneAndSave } from "./lib/tune.mjs";
 import { addLocalSynonyms, usageStats } from "./lib/usage.mjs";
+import { clean, cleanDeep, safeId } from "./lib/safe.mjs";
+import { appendPrivate, ensurePrivateDir, UnsafeDataDir } from "./lib/store.mjs";
+
+// Everything the CLI prints may hold names from plugins or project folders, and skills have Claude
+// read it: JSON goes through cleanDeep, ids in text through clean (no tags, escapes or line breaks).
+const json = (v) => JSON.stringify(cleanDeep(v), null, 2);
 
 const pct = (x) => `${(x * 100).toFixed(1)}%`;
 const line = (m) => `top-1 ${pct(m.recall1)} · top-3 ${pct(m.recall3)} · top-5 ${pct(m.recall5)} · MRR ${m.mrr.toFixed(3)} · ${m.cases} cases`;
@@ -41,7 +47,7 @@ export async function main(argv, out = (s) => process.stdout.write(`${s}\n`)) {
       if (!text) return usage(out);
       const e = createEngine();
       const r = e.route(flags.has("--deep") ? `/conductor:conduct ${text}` : text);
-      if (flags.has("--json")) out(JSON.stringify(r.skip ? r : { shape: r.shape, confidence: r.conf, parts: r.parts?.map((p) => ({ text: p.text, candidates: p.results.map((x) => x.doc.id) })), candidates: r.results.map((x) => ({ id: x.doc.id, kind: x.doc.kind, score: Number(x.score.toFixed(2)), matched: x.matched })) }, null, 2));
+      if (flags.has("--json")) out(json(r.skip ? r : { shape: r.shape, confidence: r.conf, parts: r.parts?.map((p) => ({ text: p.text, candidates: p.results.map((x) => x.doc.id) })), candidates: r.results.map((x) => ({ id: x.doc.id, kind: x.doc.kind, score: Number(x.score.toFixed(2)), matched: x.matched })) }));
       else out(r.skip ? `Skipped (${r.skip}).` : r.brief);
       return 0;
     }
@@ -52,19 +58,19 @@ export async function main(argv, out = (s) => process.stdout.write(`${s}\n`)) {
       const kinds = {};
       for (const x of found.entries) kinds[x.kind] = (kinds[x.kind] ?? 0) + 1;
       const e = createEngine();
-      out(`Conductor ${process.env.CLAUDE_PLUGIN_ROOT ? "(running as a plugin)" : "(standalone)"}; data folder ${e.dir}`);
+      out(clean(`Conductor ${process.env.CLAUDE_PLUGIN_ROOT ? "(running as a plugin)" : "(standalone)"}; data folder ${e.dir}`));
       out(`Found ${found.entries.length} components in ${ms.toFixed(0)} ms from ${found.plugins.length} plugins.`);
-      for (const [k, v] of Object.entries(found.counts)) out(`  ${k}: ${v}`);
+      for (const [k, v] of Object.entries(found.counts)) out(`  ${clean(k)}: ${v}`);
       out(`  by kind: ${Object.entries(kinds).map(([k, v]) => `${k} ${v}`).join(", ")}`);
       out(`  ranking params: ${e.paramsState.current ? `tuned (${e.paramsState.lastTune?.at ?? "?"})` : "defaults"}`);
-      const noDesc = found.entries.filter((x) => !x.description).map((x) => x.id);
+      const noDesc = found.entries.filter((x) => !x.description).map((x) => clean(x.id));
       if (noDesc.length) out(`  without a description (hard to route): ${noDesc.slice(0, 10).join(", ")}${noDesc.length > 10 ? ` and ${noDesc.length - 10} more` : ""}`);
       return 0;
     }
     case "stats": {
       const s = usageStats(createEngine({ learn: false }).dir);
       out(`Components started: ${s.total}; suggested by Conductor: ${s.suggested} (${(s.hitRate * 100).toFixed(0)}%); top suggestion used: ${s.top1}.`);
-      for (const [id, n] of s.most) out(`  ${n}  ${id}`);
+      for (const [id, n] of s.most) out(`  ${n}  ${clean(id)}`);
       return 0;
     }
     case "bench": {
@@ -98,11 +104,11 @@ export async function main(argv, out = (s) => process.stdout.write(`${s}\n`)) {
       const learned = learnedCases.length ? evaluate(e.index, learnedCases, { params: e.params, synonyms: e.synonyms }) : undefined;
       const { state } = loadParams(e.dir);
       const report = { seed: { ...summary(seed), misses: seed.misses.slice(0, 30) }, learned: learned && { ...summary(learned), misses: learned.misses.slice(0, 30) }, tuning: state.history ?? [], usage: usageStats(e.dir) };
-      if (flags.has("--json")) out(JSON.stringify(report, null, 2));
+      if (flags.has("--json")) out(json(report));
       else {
         out(`Seed: ${line(seed)}`);
         if (learned) out(`Learned: ${line(learned)}`);
-        for (const m of report.seed.misses) out(`  miss: "${m.prompt}" (${m.why}) wanted ${m.want?.join(" | ") ?? "-"} got ${m.got?.join(", ") ?? "-"}`);
+        for (const m of report.seed.misses) out(clean(`  miss: "${m.prompt}" (${m.why}) wanted ${m.want?.join(" | ") ?? "-"} got ${m.got?.join(", ") ?? "-"}`));
       }
       return 0;
     }
@@ -111,17 +117,18 @@ export async function main(argv, out = (s) => process.stdout.write(`${s}\n`)) {
       const group = args.slice(1).join(" ").split(",").map((s) => s.trim()).filter(Boolean);
       if (group.length < 2) return usage(out);
       const n = addLocalSynonyms(createEngine({ learn: false }).dir, group);
-      out(`Added synonym group (${group.join(", ")}). ${n} local groups.`);
+      out(clean(`Added synonym group (${group.join(", ")}). ${n} local groups.`));
       return 0;
     }
     case "cases": {
       if (args[0] !== "add" || args.length < 3) return usage(out);
-      const id = args.at(-1);
-      const prompt = args.slice(1, -1).join(" ");
+      const id = safeId(args.at(-1));
+      const prompt = args.slice(1, -1).join(" ").slice(0, 8000);
+      if (!id) return usage(out);
       const e = createEngine({ learn: false });
-      mkdirSync(e.dir, { recursive: true, mode: 0o700 });
-      appendFileSync(join(e.dir, "cases.jsonl"), `${JSON.stringify({ at: Date.now(), stems: [...new Set(tokens(prompt))], expect: [id], source: "user" })}\n`, { mode: 0o600 });
-      out(`Added a case: "${prompt}" -> ${id}.`);
+      ensurePrivateDir(e.dir);
+      appendPrivate(join(e.dir, "cases.jsonl"), `${JSON.stringify({ at: Date.now(), stems: [...new Set(tokens(prompt))].slice(0, 40), expect: [id], source: "user" })}\n`);
+      out(clean(`Added a case: "${prompt}" -> ${id}.`));
       return 0;
     }
     case "ui": {
@@ -151,4 +158,14 @@ function usage(out, code = 2) {
   return code;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) process.exitCode = await main(process.argv.slice(2));
+if (import.meta.url === `file://${process.argv[1]}`) {
+  try {
+    process.exitCode = await main(process.argv.slice(2));
+  } catch (e) {
+    // A refused data folder (another user's, or a symlink) is reported plainly, without a stack.
+    if (e instanceof UnsafeDataDir) {
+      process.stderr.write(`conductor: ${clean(e.message)}\n`);
+      process.exitCode = 1;
+    } else throw e;
+  }
+}

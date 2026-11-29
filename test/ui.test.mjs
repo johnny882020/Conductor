@@ -40,16 +40,18 @@ test("ui api: route, components, summary, synonyms, tune, rollback", () => {
   assert.equal(a.rollback().rolledBack, false);
 });
 
-test("ui page: strict structure, no external resources, token in a meta tag", () => {
-  const html = pageHtml('to"ken');
-  assert.match(html, /<meta name="conductor-token" content="to&quot;ken">/);
+test("ui page: strict structure, no external resources, no secret in the page", () => {
+  const html = pageHtml();
+  assert.doesNotMatch(html, /conductor-token|t0k/, "the page never carries the token");
+  assert.match(APP_JS, /location\.hash/, "the token comes from the address fragment");
+  assert.match(APP_JS, /history\.replaceState/, "and is removed from the address bar");
   assert.doesNotMatch(html + APP_CSS + APP_JS, /https?:\/\/(?!www\.w3\.org)/, "no external URLs");
   assert.match(APP_CSS, /prefers-reduced-motion/);
   assert.match(APP_CSS, /\[hidden\]\{display:none !important\}/);
   new Function(APP_JS); // parses
 });
 
-test("ui server: localhost only, token required for changes, routes and errors", async () => {
+test("ui server: localhost only, token required for every API call, routes and errors", async () => {
   const { server, token } = createUiServer({ token: "t0k", engineFactory: fakeEngine });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -57,11 +59,16 @@ test("ui server: localhost only, token required for changes, routes and errors",
     const home = await fetch(base + "/");
     assert.equal(home.status, 200);
     assert.match(home.headers.get("content-security-policy"), /default-src 'none'/);
-    assert.match(await home.text(), /What should Claude do\?/);
+    const page = await home.text();
+    assert.match(page, /What should Claude do\?/);
+    assert.ok(!page.includes(token), "GET / does not hand out the token");
     assert.equal((await fetch(base + "/app.css")).status, 200);
     assert.equal((await fetch(base + "/app.js")).status, 200);
-    assert.equal((await (await fetch(base + "/api/summary")).json()).total, 3);
-    assert.equal((await (await fetch(base + "/api/components")).json()).length, 3);
+    const auth = { headers: { "x-conductor-token": token } };
+    assert.equal((await fetch(base + "/api/summary")).status, 403, "reads need the token too");
+    assert.equal((await fetch(base + "/api/components", { headers: { "x-conductor-token": "nope" } })).status, 403);
+    assert.equal((await (await fetch(base + "/api/summary", auth)).json()).total, 3);
+    assert.equal((await (await fetch(base + "/api/components", auth)).json()).length, 3);
     assert.equal((await fetch(base + "/nope")).status, 404);
     const post = (path, body, t = token) => fetch(base + path, { method: "POST", headers: { "content-type": "application/json", ...(t ? { "x-conductor-token": t } : {}) }, body: JSON.stringify(body) });
     assert.equal((await post("/api/route", { prompt: "investor pitch deck please now" }, null)).status, 403);
@@ -73,7 +80,7 @@ test("ui server: localhost only, token required for changes, routes and errors",
     assert.equal((await post("/api/rollback", {})).status, 200);
     assert.equal((await post("/api/tune", {})).status, 200);
     const bad = await fetch(base + "/api/route", { method: "POST", headers: { "x-conductor-token": token }, body: "{not json" });
-    assert.equal(bad.status, 500);
+    assert.equal(bad.status, 400);
     const big = await fetch(base + "/api/route", { method: "POST", headers: { "x-conductor-token": token }, body: JSON.stringify({ prompt: "x".repeat(70_000) }) });
     assert.equal(big.status, 413);
     // DNS-rebinding guard: a foreign Host header is refused.

@@ -1,10 +1,14 @@
 // The routing index: tokenised fields per component plus corpus statistics for BM25F.
 // Cached as JSON in the plugin's data folder; rebuilt when the component fingerprint changes.
 
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync, statSync, unlinkSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { discover, fingerprint } from "./discover.mjs";
+import { dataDir, ensurePrivateDir, writeJsonPrivate } from "./store.mjs";
 import { normalizePhrase, tokens } from "./text.mjs";
+
+export { dataDir };
 
 export const INDEX_VERSION = 3;
 
@@ -17,12 +21,13 @@ function nameText(e) {
 }
 
 /** Tokenised fields of one component. */
+const cap = (t) => String(t ?? "").slice(0, MAX_FIELD_CHARS);
 export function fieldsOf(e) {
   return {
-    name: tokens(nameText(e)),
-    when: tokens([e.whenToUse, ...e.triggers].join(" . ")),
-    desc: tokens(e.description),
-    meta: tokens([e.argHint, ...e.keywords, e.plugin, e.pluginDescription ?? ""].join(" ")),
+    name: tokens(cap(nameText(e))),
+    when: tokens(cap([e.whenToUse, ...e.triggers].join(" . "))),
+    desc: tokens(cap(e.description)),
+    meta: tokens(cap([e.argHint, ...e.keywords, e.plugin, e.pluginDescription ?? ""].join(" "))),
   };
 }
 
@@ -57,9 +62,30 @@ export function buildIndex(entries, fp = "") {
   return { version: INDEX_VERSION, fingerprint: fp, builtAt: new Date().toISOString(), n: docs.length, df, avg, docs };
 }
 
-/** Index file location: ${CLAUDE_PLUGIN_DATA}/index.json, or a temp folder when run outside Claude Code. */
-export function dataDir(env = process.env) {
-  return env.CLAUDE_PLUGIN_DATA || env.CONDUCTOR_DATA || join(env.TMPDIR || "/tmp", "conductor-data");
+/** Longest text per field that is tokenised: a hostile 256 KB description costs no more than 4 KB. */
+export const MAX_FIELD_CHARS = 4096;
+/** Index caches kept per data folder (one per project); older ones are removed. */
+export const MAX_INDEX_FILES = 20;
+
+/**
+ * The index cache for one project. Project .claude components differ per project, so each project
+ * (resolved cwd) gets its own file: one repository's components never reach another's sessions.
+ */
+export function indexFile(dir, cwd = process.cwd()) {
+  const key = createHash("sha256").update(resolve(String(cwd))).digest("hex").slice(0, 16);
+  return join(dir, `index-${key}.json`);
+}
+
+function pruneIndexFiles(dir) {
+  try {
+    const files = readdirSync(dir)
+      .filter((f) => /^index-[0-9a-f]{16}\.json$/.test(f))
+      .map((f) => ({ f, t: statSync(join(dir, f)).mtimeMs }))
+      .sort((a, b) => b.t - a.t);
+    for (const { f } of files.slice(MAX_INDEX_FILES)) unlinkSync(join(dir, f));
+  } catch {
+    /* best effort */
+  }
 }
 
 function readCache(file) {
@@ -72,10 +98,9 @@ function readCache(file) {
 }
 
 function writeCache(file, idx) {
-  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(idx), { mode: 0o600 });
-  renameSync(tmp, file);
+  ensurePrivateDir(dirname(file));
+  writeJsonPrivate(file, idx);
+  pruneIndexFiles(dirname(file));
 }
 
 /**
@@ -83,7 +108,7 @@ function writeCache(file, idx) {
  * (SessionStart); mode "fast" uses the cache when it exists and is younger than maxAgeMs (prompts).
  */
 export function loadIndex({ roots, env = process.env, mode = "fast", maxAgeMs = 6 * 3600_000 } = {}) {
-  const file = join(dataDir(env), "index.json");
+  const file = indexFile(dataDir(env), roots?.cwd ?? process.cwd());
   const cached = readCache(file);
   if (mode === "fast" && cached) {
     let age = Infinity;
@@ -97,7 +122,13 @@ export function loadIndex({ roots, env = process.env, mode = "fast", maxAgeMs = 
   const found = discover(roots);
   const fp = fingerprint(found.entries);
   if (cached && cached.fingerprint === fp) {
-    if (mode === "fresh") writeCache(file, cached); // refresh the timestamp
+    if (mode === "fresh") {
+      try {
+        writeCache(file, cached); // refresh the timestamp
+      } catch {
+        /* read-only or unsafe data dir: still usable in memory */
+      }
+    }
     return { index: cached, rebuilt: false, file, counts: found.counts };
   }
   const index = buildIndex(found.entries, fp);
@@ -110,4 +141,4 @@ export function loadIndex({ roots, env = process.env, mode = "fast", maxAgeMs = 
   return { index, rebuilt: true, file, counts: found.counts };
 }
 
-export const indexExists = (env = process.env) => existsSync(join(dataDir(env), "index.json"));
+export const indexExists = (env = process.env, cwd = process.cwd()) => existsSync(indexFile(dataDir(env), cwd));

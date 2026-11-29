@@ -1,10 +1,14 @@
 // Conductor dashboard: a local web page for trying routing, browsing components and steering the
-// self-tuning. Binds to 127.0.0.1 only; actions that change state need the per-launch token, and
-// the Host header must be local (no DNS rebinding). No dependencies.
+// self-tuning. Binds to 127.0.0.1 only; every API call (reads included) needs the per-launch token,
+// which the server never hands out: it is in the address printed for the user and in a private
+// launcher file. The Host header must be local (no DNS rebinding). No dependencies.
 
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { spawn } from "node:child_process";
+import { unlinkSync } from "node:fs";
 import { createServer } from "node:http";
+import { join } from "node:path";
+import { dataDir, ensurePrivateDir, writePrivate } from "../lib/store.mjs";
 import { createEngine, synonymsFor } from "../lib/engine.mjs";
 import { evaluate } from "../lib/evaluate.mjs";
 import { loadParams, rollback, tuneAndSave } from "../lib/tune.mjs";
@@ -35,7 +39,13 @@ async function readJson(req, max = 64 * 1024) {
     chunks.push(c);
   }
   const t = Buffer.concat(chunks).toString("utf8");
-  return t ? JSON.parse(t) : {};
+  let v;
+  try {
+    v = t ? JSON.parse(t) : {};
+  } catch {
+    throw Object.assign(new Error("That request is not valid JSON."), { status: 400 });
+  }
+  return v && typeof v === "object" && !Array.isArray(v) ? v : {};
 }
 
 const candidate = (show) => (r) => ({ id: r.doc.id, kind: r.doc.kind, plugin: r.doc.plugin, description: r.doc.description, score: Number(r.score.toFixed(2)), matched: [...new Set(r.matched.map(show))], userOnly: r.doc.modelInvocable === false });
@@ -106,7 +116,8 @@ export function createUiServer({ token = randomBytes(16).toString("hex"), engine
       if (!LOCAL_HOST.test(String(req.headers.host ?? ""))) return json(res, 403, { error: "Conductor's dashboard only answers on localhost." });
       const url = new URL(req.url ?? "/", "http://localhost");
       const route = `${req.method} ${url.pathname}`;
-      if (req.method === "POST" && !tokenMatches(req.headers["x-conductor-token"], token)) return json(res, 403, { error: "Missing or wrong dashboard token. Reopen the address printed by `conductor ui`." });
+      const isApi = url.pathname.startsWith("/api/");
+      if ((isApi || req.method !== "GET") && !tokenMatches(req.headers["x-conductor-token"], token)) return json(res, 403, { error: "Missing or wrong dashboard token. Reopen the address printed by `conductor ui`." });
       switch (route) {
         case "GET /": {
           res.writeHead(200, {
@@ -116,7 +127,7 @@ export function createUiServer({ token = randomBytes(16).toString("hex"), engine
             "x-content-type-options": "nosniff",
             "referrer-policy": "no-referrer",
           });
-          return res.end(pageHtml(token));
+          return res.end(pageHtml());
         }
         case "GET /app.css":
           res.writeHead(200, { "content-type": "text/css; charset=utf-8", "cache-control": "no-store" });
@@ -153,21 +164,41 @@ export function createUiServer({ token = randomBytes(16).toString("hex"), engine
   return { server, token };
 }
 
-export async function startUi({ port = 4711, open = true, out = console.log } = {}) {
+/**
+ * Writes a private (0600) page that forwards the browser to the tokened address, as Jupyter does,
+ * so the token never shows up in another user's `ps` listing of the browser's arguments.
+ */
+export function writeLauncher(dir, url) {
+  ensurePrivateDir(dir);
+  const file = join(dir, "dashboard-launch.html");
+  const attr = url.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+  writePrivate(file, `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${attr}"><title>Conductor</title><p>Opening the Conductor dashboard...</p>\n`);
+  return file;
+}
+
+export async function startUi({ port = 4711, open = true, out = console.log, env = process.env } = {}) {
   const { server, token } = createUiServer();
   await new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, "127.0.0.1", resolve);
   });
-  const url = `http://127.0.0.1:${server.address().port}/`;
-  out(`Conductor dashboard: ${url}\nPress Ctrl+C to stop.`);
+  const url = `http://127.0.0.1:${server.address().port}/#t=${token}`;
+  out(`Conductor dashboard: ${url}\nThe address holds this launch's access key: keep it to yourself. Press Ctrl+C to stop.`);
   if (open) {
-    const cmd = process.platform === "darwin" ? "open" : process.platform === "win32" ? "cmd" : "xdg-open";
-    const args = process.platform === "win32" ? ["/c", "start", "", url] : [url];
     try {
+      const launcher = writeLauncher(dataDir(env), url);
+      const cmd = process.platform === "darwin" ? "open" : process.platform === "win32" ? "cmd" : "xdg-open";
+      const args = process.platform === "win32" ? ["/c", "start", "", launcher] : [launcher];
       spawn(cmd, args, { stdio: "ignore", detached: true }).on("error", () => {}).unref();
+      setTimeout(() => {
+        try {
+          unlinkSync(launcher);
+        } catch {
+          /* already gone */
+        }
+      }, 20_000).unref();
     } catch {
-      /* no browser here: the address is printed */
+      /* no browser or no data folder here: the address is printed */
     }
   }
   return server;

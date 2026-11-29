@@ -3,8 +3,10 @@
 
 import { spawn } from "node:child_process";
 import { join } from "node:path";
+import { readConfig } from "./config.mjs";
 import { defaultRoots } from "./discover.mjs";
-import { dataDir, loadIndex } from "./index.mjs";
+import { loadIndex } from "./index.mjs";
+import { dataDir, ensurePrivateDir, UnsafeDataDir } from "./store.mjs";
 import { synonymMap } from "./rank.mjs";
 import { loadSynonyms, PLUGIN_ROOT, route } from "./route.mjs";
 import { loadParams, readLearnedCases } from "./tune.mjs";
@@ -15,20 +17,31 @@ export const SEED_CASES = join(PLUGIN_ROOT, "data", "seed-cases.jsonl");
 export const BUILTINS = join(PLUGIN_ROOT, "data", "builtins.json");
 export const AUTO_TUNE_AFTER = 20;
 
-/** Synonym map for a params set: base + approved local groups + learned groups (if enabled). */
-export function synonymsFor(dir, params) {
+/** Synonym map for a params set: base + approved local groups + learned groups (if enabled and learning is on). */
+export function synonymsFor(dir, params, { learn = true } = {}) {
   const base = new Map([...loadSynonyms()].map(([k, v]) => [k, [...v]]));
   synonymMap(localSynonymGroups(dir), base);
-  if (params?.learnedSynonyms) synonymMap(learnedSynonymGroups(dir), base);
+  if (learn && params?.learnedSynonyms) synonymMap(learnedSynonymGroups(dir), base);
   return base;
 }
 
-export function createEngine({ env = process.env, cwd, mode = "fast", learn = true } = {}) {
+/**
+ * `learn` turns the usage prior on for routing; learned synonyms follow the user's `learn` option
+ * (CLAUDE_PLUGIN_OPTION_LEARN), so switching learning off stops every learned effect.
+ */
+export function createEngine({ env = process.env, cwd, mode = "fast", learn = true, learnedSynonyms = readConfig(env).learn } = {}) {
   const roots = { ...defaultRoots(env), ...(cwd ? { cwd } : {}), builtinsFile: BUILTINS };
-  const loaded = loadIndex({ roots, env, mode });
   const dir = dataDir(env);
+  // Refuse a data folder that another user owns or that is a planted symlink: what it holds would
+  // steer routing, and writes there could be redirected. Other errors (read-only disk) are tolerated.
+  try {
+    ensurePrivateDir(dir);
+  } catch (e) {
+    if (e instanceof UnsafeDataDir) throw e;
+  }
+  const loaded = loadIndex({ roots, env, mode });
   const { params, state } = loadParams(dir);
-  const synonyms = synonymsFor(dir, params);
+  const synonyms = synonymsFor(dir, params, { learn: learnedSynonyms });
   return {
     index: loaded.index,
     rebuilt: loaded.rebuilt,

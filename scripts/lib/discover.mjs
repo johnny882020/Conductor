@@ -2,29 +2,36 @@
 // user and project skills/agents/commands, synced account skills, and Claude Code built-ins.
 // Names follow Claude Code's own scheme ("plugin:skill", "plugin:agent", "mcp__plugin_<p>_<server>").
 
-import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, openSync, readdirSync, readSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, extname, join, resolve } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { asList, parseFrontmatter } from "./frontmatter.mjs";
+import { safeId, str } from "./safe.mjs";
 
-const SKIP_DIRS = new Set([".git", "node_modules", ".trash", "data", "store", ".in_use", "dist", "coverage"]);
+// "marketplaces" holds clones of every added marketplace, installed or not: never indexed.
+const SKIP_DIRS = new Set([".git", "node_modules", ".trash", "data", "store", ".in_use", "dist", "coverage", "marketplaces"]);
 const MAX_PLUGIN_DEPTH = 7;
 
-const readText = (p) => {
-  try {
-    return readFileSync(p, "utf8");
-  } catch {
-    return undefined;
-  }
-};
 /** Reads at most `max` bytes: frontmatter sits at the top, and a hostile 60 MB file stays cheap. */
 export const MAX_MARKDOWN_BYTES = 256 * 1024;
-const readHead = (p, max = MAX_MARKDOWN_BYTES) => {
+export const MAX_JSON_BYTES = 1024 * 1024;
+const NONBLOCK = constants.O_NONBLOCK ?? 0;
+/**
+ * Reads the head of a regular file. Opens without blocking and checks the type first, so a
+ * symlink to /dev/zero, a FIFO or a terminal is skipped instead of hanging or filling memory.
+ */
+export const readHead = (p, max = MAX_MARKDOWN_BYTES) => {
   let fd;
   try {
-    fd = openSync(p, "r");
+    fd = openSync(p, constants.O_RDONLY | NONBLOCK);
+    if (!fstatSync(fd).isFile()) return undefined;
     const buf = Buffer.alloc(max);
-    const n = readSync(fd, buf, 0, max, 0);
+    let n = 0;
+    while (n < max) {
+      const k = readSync(fd, buf, n, max - n, n);
+      if (k <= 0) break;
+      n += k;
+    }
     return buf.subarray(0, n).toString("utf8");
   } catch {
     return undefined;
@@ -32,15 +39,17 @@ const readHead = (p, max = MAX_MARKDOWN_BYTES) => {
     if (fd !== undefined) closeSync(fd);
   }
 };
+/** A JSON file of at most 1 MB (a larger one is ignored), parsed; undefined if anything is off. */
 const readJson = (p) => {
-  const t = readText(p);
-  if (t === undefined) return undefined;
+  const t = readHead(p, MAX_JSON_BYTES + 1);
+  if (t === undefined || Buffer.byteLength(t) > MAX_JSON_BYTES) return undefined;
   try {
     return JSON.parse(t);
   } catch {
     return undefined;
   }
 };
+const isObject = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 const isDir = (p) => {
   try {
     return statSync(p).isDirectory();
@@ -108,10 +117,10 @@ function fromMarkdown(path, kind, id, extra = {}) {
     kind,
     path,
     frontName: name,
-    description: String(data.description ?? "").trim(),
-    whenToUse: String(data.when_to_use ?? data["when-to-use"] ?? "").trim(),
+    description: str(data.description).trim(),
+    whenToUse: str(data.when_to_use ?? data["when-to-use"]).trim(),
     triggers: asList(data.triggers),
-    argHint: String(data["argument-hint"] ?? "").trim(),
+    argHint: str(data["argument-hint"]).trim(),
     modelInvocable: data["disable-model-invocation"] !== true,
     userInvocable: data["user-invocable"] !== false,
     ...extra,
@@ -125,9 +134,26 @@ function skillDirs(dir) {
     .map((e) => join(dir, e.name));
 }
 
+/**
+ * A path a plugin manifest gives, if it stays inside the plugin: relative, no "..", and its real
+ * location (symlinks resolved) under the plugin's real root. Anything else is ignored.
+ */
+export function insidePlugin(root, value) {
+  if (typeof value !== "string" || !value || isAbsolute(value) || value.split(/[\\/]/).includes("..")) return undefined;
+  const p = resolve(root, value);
+  try {
+    const real = realpathSync(p);
+    const rootReal = realpathSync(root);
+    const rel = relative(rootReal, real);
+    return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel)) ? p : undefined;
+  } catch {
+    return undefined; // missing: nothing to read anyway
+  }
+}
+
 function pathsFrom(root, value, fallback) {
   const items = value === undefined ? [] : Array.isArray(value) ? value : [value];
-  const paths = items.filter((x) => typeof x === "string").map((x) => resolve(root, x));
+  const paths = items.map((x) => insidePlugin(root, x)).filter(Boolean);
   return { paths, replaceDefault: items.length > 0, fallback: join(root, fallback) };
 }
 
@@ -139,10 +165,11 @@ function workflowDescription(path) {
 
 /** Everything one plugin contributes. */
 export function scanPlugin(root) {
-  const manifest = readJson(join(root, ".claude-plugin", "plugin.json")) ?? {};
-  const plugin = typeof manifest.name === "string" && manifest.name ? manifest.name : basename(root);
+  const raw = readJson(join(root, ".claude-plugin", "plugin.json"));
+  const manifest = isObject(raw) ? raw : {};
+  const plugin = safeId(typeof manifest.name === "string" && manifest.name ? manifest.name : basename(root)) || "plugin";
   const keywords = asList(manifest.keywords).slice(0, 20);
-  const pluginDescription = String(manifest.description ?? "").trim();
+  const pluginDescription = str(manifest.description).trim();
   const common = { plugin, keywords, pluginDescription };
   const out = [];
 
@@ -198,7 +225,10 @@ export function scanPlugin(root) {
     if (map && typeof map === "object" && !Array.isArray(map)) for (const k of Object.keys(map)) servers.add(k);
   };
   for (const f of [".mcp.json", "mcp.json"]) collect(readJson(join(root, f)));
-  if (typeof manifest.mcpServers === "string") collect(readJson(resolve(root, manifest.mcpServers)));
+  if (typeof manifest.mcpServers === "string") {
+    const p = insidePlugin(root, manifest.mcpServers);
+    if (p) collect(readJson(p));
+  }
   else if (manifest.mcpServers && typeof manifest.mcpServers === "object") collect({ mcpServers: manifest.mcpServers });
   for (const s of [...servers].sort()) {
     out.push(
@@ -213,7 +243,7 @@ export function scanPlugin(root) {
       }),
     );
   }
-  return { plugin, root, version: String(manifest.version ?? ""), updated: mtime(join(root, ".claude-plugin", "plugin.json")), entries: out };
+  return { plugin, root, version: str(manifest.version), updated: mtime(join(root, ".claude-plugin", "plugin.json")), entries: out };
 }
 
 /** Skills, agents and commands in a plain .claude folder (user or project). */
@@ -251,12 +281,13 @@ function scanSyncedSkills(claudeHome) {
     if (!bucket.isDirectory()) continue;
     const dir = join(base, bucket.name);
     const manifest = readJson(join(dir, "manifest.json"));
-    const described = new Map((manifest?.skills ?? []).map((s) => [s.skillId ?? s.name, s]));
+    const listed = Array.isArray(manifest?.skills) ? manifest.skills.filter(isObject) : [];
+    const described = new Map(listed.map((s) => [str(s.skillId ?? s.name), s]));
     for (const d of skillDirs(dir)) {
       const name = basename(d);
       const e = fromMarkdown(join(d, "SKILL.md"), "skill", `anthropic-skills:${name}`, { plugin: "anthropic-skills" });
       if (!e) continue;
-      if (!e.description && described.get(name)?.description) e.description = String(described.get(name).description);
+      if (!e.description && described.get(name)?.description) e.description = str(described.get(name).description);
       out.push(e);
     }
   }
@@ -309,6 +340,51 @@ function newer(a, b) {
 }
 
 /**
+ * The plugin roots Claude Code has installed. With an installed-plugins registry, only its install
+ * paths (plus the account-synced buckets); without one, every plugin under ~/.claude/plugins except
+ * marketplace clones. Each root carries its "name@marketplace" key when it is known.
+ */
+export function installedPluginRoots(claudeHome) {
+  const pluginsDir = join(claudeHome, "plugins");
+  const registry = readJson(join(pluginsDir, "installed_plugins.json"));
+  const known = new Map(); // root -> key
+  if (isObject(registry) && isObject(registry.plugins)) {
+    for (const [key, v] of Object.entries(registry.plugins)) {
+      for (const inst of Array.isArray(v) ? v : [v]) {
+        if (isObject(inst) && typeof inst.installPath === "string" && existsSync(join(inst.installPath, ".claude-plugin", "plugin.json"))) known.set(resolve(inst.installPath), key);
+      }
+    }
+    for (const r of findPluginRoots(join(pluginsDir, "synced"))) if (!known.has(resolve(r))) known.set(resolve(r), undefined);
+    return [...known].map(([root, key]) => ({ root, key }));
+  }
+  return findPluginRoots(pluginsDir).map((root) => {
+    const rel = relative(join(pluginsDir, "cache"), root).split(sep);
+    const key = rel.length >= 2 && rel[0] !== ".." ? `${rel[1]}@${rel[0]}` : undefined; // cache/<marketplace>/<plugin>/<version>
+    return { root, key };
+  });
+}
+
+/** Plugin keys ("name@marketplace") that a user or project settings file disables. */
+export function disabledPlugins(claudeHome, cwd) {
+  const merged = {};
+  const files = [join(claudeHome, "settings.json"), join(resolve(cwd), ".claude", "settings.json"), join(resolve(cwd), ".claude", "settings.local.json")];
+  for (const f of files) {
+    const s = readJson(f);
+    if (isObject(s) && isObject(s.enabledPlugins)) Object.assign(merged, s.enabledPlugins);
+  }
+  return new Set(Object.entries(merged).filter(([, v]) => v === false).map(([k]) => k));
+}
+
+/** Runs one source's scan; a hostile or broken source is skipped instead of stopping discovery. */
+const guarded = (fn, fallback) => {
+  try {
+    return fn();
+  } catch {
+    return fallback;
+  }
+};
+
+/**
  * Discovers every component. Duplicate plugin copies (several versions or synced buckets) keep the
  * highest version, or the most recently updated one when versions are equal or missing. Returns entries plus a per-source count for `conductor doctor`.
  */
@@ -316,8 +392,11 @@ export function discover({ claudeHome, cwd, builtinsFile } = defaultRoots()) {
   const counts = {};
   const add = (label, n) => (counts[label] = (counts[label] ?? 0) + n);
   const byPlugin = new Map();
-  for (const root of findPluginRoots(join(claudeHome, "plugins"))) {
-    const p = scanPlugin(root);
+  const off = guarded(() => disabledPlugins(claudeHome, cwd), new Set());
+  for (const { root, key } of guarded(() => installedPluginRoots(claudeHome), [])) {
+    if (key && off.has(key)) continue;
+    const p = guarded(() => scanPlugin(root), undefined);
+    if (!p) continue;
     const prev = byPlugin.get(p.plugin);
     if (!prev || newer(p, prev)) byPlugin.set(p.plugin, p);
   }
@@ -327,14 +406,14 @@ export function discover({ claudeHome, cwd, builtinsFile } = defaultRoots()) {
     add("plugins", 1);
   }
   add("plugin components", entries.length);
-  const user = scanClaudeFolder(claudeHome, "user");
+  const user = guarded(() => scanClaudeFolder(claudeHome, "user"), []);
   entries.push(...user);
   add("user components", user.length);
-  const synced = scanSyncedSkills(claudeHome);
+  const synced = guarded(() => scanSyncedSkills(claudeHome), []);
   entries.push(...synced);
   add("account skills", synced.length);
-  for (const dir of projectFolders(cwd, dirname(claudeHome))) {
-    const proj = scanClaudeFolder(dir, "project");
+  for (const dir of guarded(() => projectFolders(cwd, dirname(claudeHome)), [])) {
+    const proj = guarded(() => scanClaudeFolder(dir, "project"), []);
     entries.push(...proj);
     add("project components", proj.length);
   }
@@ -343,9 +422,15 @@ export function discover({ claudeHome, cwd, builtinsFile } = defaultRoots()) {
     entries.push(...b);
     add("built-ins", b.length);
   }
+  // Ids and aliases come from untrusted names: keep them to safe characters and length.
+  for (const e of entries) {
+    e.id = safeId(e.id);
+    e.aliases = e.aliases.map(safeId).filter(Boolean);
+    if (e.frontName !== undefined) e.frontName = safeId(e.frontName);
+  }
   // First occurrence of an id wins (user and project entries come after plugins; ids differ anyway).
   const seen = new Set();
-  const unique = entries.filter((e) => (seen.has(e.id) ? false : (seen.add(e.id), true)));
+  const unique = entries.filter((e) => e.id && (seen.has(e.id) ? false : (seen.add(e.id), true)));
   return { entries: unique, counts, plugins: [...byPlugin.keys()].sort() };
 }
 

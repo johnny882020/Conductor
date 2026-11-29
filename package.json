@@ -1,7 +1,7 @@
 {
   "name": "conductor-claude-plugin",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Conductor: an orchestrator plugin for Claude Code. No runtime dependencies.",
   "type": "module",
   "engines": { "node": ">=20" },

@@ -6,14 +6,18 @@
 // Boosts decay with a 30-day half-life so old habits fade. Turn all of it off with learn=false.
 
 import { createHash } from "node:crypto";
-import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { appendPrivate, ensurePrivateDir, writeJsonPrivate, writePrivate } from "./store.mjs";
 import { tokens } from "./text.mjs";
 
 export const HALF_LIFE_DAYS = 30;
 const MAX_TERMS_PER_ID = 200;
 const MAX_CASES = 500;
 export const SYNONYM_PROMOTE_AT = 3;
+/** Learning limits: a hostile component name cannot grow the learned synonyms without bound. */
+export const MAX_NAME_STEMS = 8;
+export const MAX_SYNONYM_KEYS = 5000;
 
 export const hashTerm = (t) => createHash("sha256").update(`conductor:${t}`).digest("base64url").slice(0, 10);
 export const hashedTerms = (prompt) => [...new Set(tokens(prompt))].slice(0, 40).map(hashTerm);
@@ -27,25 +31,19 @@ function readJson(file, fallback) {
     return fallback;
   }
 }
-const PRIVATE = { mode: 0o600 };
-const PRIVATE_DIR = { recursive: true, mode: 0o700 };
-
-function writeJson(file, data) {
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(data), PRIVATE);
-  renameSync(tmp, file);
-}
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const writeJson = (file, data) => writeJsonPrivate(file, data);
+const sessionFile = (dir, sessionId) => join(dir, "sessions", `${String(sessionId || "default").replace(/[^\w.-]/g, "_").slice(0, 80)}.json`);
 
 /** Records what was suggested for a prompt, so a later tool use can be matched to it. */
 export function rememberSuggestion(dir, sessionId, { ids, prompt, at = Date.now() }) {
-  mkdirSync(join(dir, "sessions"), PRIVATE_DIR);
-  const safe = String(sessionId || "default").replace(/[^\w.-]/g, "_").slice(0, 80);
-  writeJson(join(dir, "sessions", `${safe}.json`), { ids, terms: hashedTerms(prompt), stems: [...new Set(tokens(prompt))].slice(0, 40), at, used: [] });
+  ensurePrivateDir(dir);
+  ensurePrivateDir(join(dir, "sessions"));
+  writeJson(sessionFile(dir, sessionId), { ids, terms: hashedTerms(prompt), stems: [...new Set(tokens(prompt))].slice(0, 40), at, used: [] });
 }
 
 function lastSuggestion(dir, sessionId) {
-  const safe = String(sessionId || "default").replace(/[^\w.-]/g, "_").slice(0, 80);
-  return readJson(join(dir, "sessions", `${safe}.json`), undefined);
+  return readJson(sessionFile(dir, sessionId), undefined);
 }
 
 /**
@@ -53,39 +51,46 @@ function lastSuggestion(dir, sessionId) {
  * index), used to learn synonyms when the prompt said it differently. Returns the log record.
  */
 export function recordUse(dir, { sessionId, id, tool, at = Date.now(), nameStems = [] }) {
-  mkdirSync(dir, PRIVATE_DIR);
+  ensurePrivateDir(dir);
   const last = lastSuggestion(dir, sessionId);
   const fresh = last && at - last.at < 30 * 60_000 ? last : undefined;
   const rankIdx = fresh ? fresh.ids.indexOf(id) : -1;
   const record = { at, tool, id, suggested: rankIdx >= 0, rank: rankIdx >= 0 ? rankIdx + 1 : null };
-  appendFileSync(join(dir, "usage.jsonl"), `${JSON.stringify(record)}\n`, PRIVATE);
-
-  // Loop 2, miss capture: every first use after a routed prompt becomes a labelled case.
-  if (fresh?.stems?.length && !(fresh.used ?? []).includes(id)) {
-    appendCase(dir, { at, stems: fresh.stems, expect: [id], hit: record.rank === 1, rank: record.rank });
-    const safe = String(sessionId || "default").replace(/[^\w.-]/g, "_").slice(0, 80);
-    try {
-      writeJson(join(dir, "sessions", `${safe}.json`), { ...fresh, used: [...(fresh.used ?? []), id] });
-    } catch {
-      /* best effort */
-    }
-  }
+  appendPrivate(join(dir, "usage.jsonl"), `${JSON.stringify(record)}\n`);
 
   const file = join(dir, "learned.json");
   const learned = readJson(file, { ids: {}, synonyms: {} });
-  learned.synonyms ??= {};
-  // Loop 4, learned synonyms: on a miss, pair prompt stems with the component's name stems.
-  if (fresh?.stems?.length && (record.rank === null || record.rank > 3) && nameStems.length) {
-    const names = new Set(nameStems);
-    for (const s of fresh.stems) {
-      if (names.has(s)) continue;
-      for (const n of names) {
-        const key = `${s}|${n}`;
-        learned.synonyms[key] = (learned.synonyms[key] ?? 0) + 1;
+  if (!learned || typeof learned !== "object" || Array.isArray(learned)) return record;
+  learned.ids = learned.ids && typeof learned.ids === "object" ? learned.ids : {};
+  learned.synonyms = learned.synonyms && typeof learned.synonyms === "object" ? learned.synonyms : {};
+
+  // Loop 2, miss capture: every first use after a routed prompt becomes a labelled case.
+  const firstUse = Boolean(fresh?.stems?.length) && !(fresh.used ?? []).includes(id);
+  if (firstUse) {
+    appendCase(dir, { at, stems: fresh.stems.slice(0, 40), expect: [id], hit: record.rank === 1, rank: record.rank });
+    try {
+      writeJson(sessionFile(dir, sessionId), { ...fresh, used: [...(fresh.used ?? []), id].slice(-50) });
+    } catch {
+      /* best effort */
+    }
+    // Loop 4, learned synonyms: on a miss, pair prompt stems with the component's name stems,
+    // once per case and with bounded sizes, so a hostile name cannot blow up the store.
+    if ((record.rank === null || record.rank > 3) && nameStems.length) {
+      const names = new Set(nameStems.slice(0, MAX_NAME_STEMS).map(String));
+      for (const s of fresh.stems.slice(0, 40)) {
+        if (names.has(s)) continue;
+        for (const n of names) {
+          const key = `${s}|${n}`;
+          learned.synonyms[key] = (learned.synonyms[key] ?? 0) + 1;
+        }
       }
+      const keys = Object.entries(learned.synonyms);
+      if (keys.length > MAX_SYNONYM_KEYS) learned.synonyms = Object.fromEntries(keys.sort((a, b) => b[1] - a[1]).slice(0, MAX_SYNONYM_KEYS));
     }
   }
-  const cur = learned.ids[id] ?? { n: 0, at, terms: {} };
+  if (UNSAFE_KEYS.has(id)) return record;
+  const prev = Object.hasOwn(learned.ids, id) ? learned.ids[id] : undefined;
+  const cur = prev && typeof prev === "object" && prev.terms && typeof prev.terms === "object" ? prev : { n: 0, at, terms: {} };
   const k = decay(at - cur.at);
   cur.n = cur.n * k + 1;
   cur.at = at;
@@ -103,8 +108,8 @@ export function priorFor(dir, prompt, now = Date.now()) {
   const learned = readJson(join(dir, "learned.json"), { ids: {} });
   const terms = new Set(hashedTerms(prompt));
   return (id) => {
-    const e = learned.ids[id];
-    if (!e) return 0;
+    const e = learned?.ids && Object.hasOwn(learned.ids, id) ? learned.ids[id] : undefined;
+    if (!e || typeof e !== "object" || !e.terms) return 0;
     const k = decay(now - e.at);
     let termHits = 0;
     for (const [t, v] of Object.entries(e.terms)) if (terms.has(t)) termHits += v * k;
@@ -139,11 +144,11 @@ export function componentOf(toolName, toolInput = {}) {
 
 function appendCase(dir, c) {
   const file = join(dir, "cases.jsonl");
-  appendFileSync(file, `${JSON.stringify(c)}\n`, PRIVATE);
+  appendPrivate(file, `${JSON.stringify(c)}\n`);
   // Keep the newest MAX_CASES.
   try {
     const lines = readFileSync(file, "utf8").trim().split("\n");
-    if (lines.length > MAX_CASES * 1.2) writeFileSync(file, `${lines.slice(-MAX_CASES).join("\n")}\n`, PRIVATE);
+    if (lines.length > MAX_CASES * 1.2) writePrivate(file, `${lines.slice(-MAX_CASES).join("\n")}\n`);
   } catch {
     /* best effort */
   }
@@ -152,20 +157,22 @@ function appendCase(dir, c) {
 /** Learned synonym groups: pairs seen at least SYNONYM_PROMOTE_AT times, as [[a, b], ...]. */
 export function learnedSynonymGroups(dir, min = SYNONYM_PROMOTE_AT) {
   const learned = readJson(join(dir, "learned.json"), { synonyms: {} });
-  return Object.entries(learned.synonyms ?? {})
-    .filter(([, n]) => n >= min)
+  const syn = learned && typeof learned.synonyms === "object" && learned.synonyms ? learned.synonyms : {};
+  return Object.entries(syn)
+    .filter(([k, n]) => typeof n === "number" && n >= min && typeof k === "string")
+    .slice(0, MAX_SYNONYM_KEYS)
     .map(([k]) => k.split("|"));
 }
 
 /** Local synonym groups the user approved (from /conductor:improve). */
 export function localSynonymGroups(dir) {
   const v = readJson(join(dir, "synonyms.local.json"), []);
-  return Array.isArray(v) ? v.filter(Array.isArray) : [];
+  return Array.isArray(v) ? v.filter(Array.isArray).map((g) => g.filter((w) => typeof w === "string").slice(0, 12)) : [];
 }
 
 /** Adds an approved synonym group to synonyms.local.json. */
 export function addLocalSynonyms(dir, group) {
-  mkdirSync(dir, PRIVATE_DIR);
+  ensurePrivateDir(dir);
   const groups = localSynonymGroups(dir);
   groups.push(group.map(String));
   writeJson(join(dir, "synonyms.local.json"), groups);

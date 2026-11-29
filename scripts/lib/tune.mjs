@@ -5,10 +5,11 @@
 //   3. no seed case gets worse on top-1 or top-3 overall, and every skip/low check still holds.
 // Accepted sets are versioned in params.json with history, so any change can be rolled back.
 
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { evaluate, objective, readCases } from "./evaluate.mjs";
 import { DEFAULT_PARAMS, withDefaults } from "./rank.mjs";
+import { ensurePrivateDir, writeJsonPrivate } from "./store.mjs";
 
 const KNOBS = [
   ["fields.name", 0.5, 8],
@@ -51,10 +52,8 @@ export function loadParams(dir) {
 }
 
 function saveState(dir, state) {
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const tmp = `${paramsFile(dir)}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(state, null, 1), { mode: 0o600 });
-  renameSync(tmp, paramsFile(dir));
+  ensurePrivateDir(dir);
+  writeJsonPrivate(paramsFile(dir), state, 1);
 }
 
 /** Deterministic split: every 4th labelled case is held out from the search. */
