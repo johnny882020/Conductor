@@ -61,7 +61,7 @@ test("YAML keys that could touch prototypes are dropped", () => {
   assert.equal({}.polluted, undefined);
 });
 
-test("learning files are private to the user", () => {
+test("learning files are private to the user", { skip: process.platform === "win32" && "Windows has no POSIX file modes" }, () => {
   const dir = join(tmp(), "data");
   rememberSuggestion(dir, "s", { ids: ["a:b"], prompt: "make a deck", at: 1 });
   recordUse(dir, { sessionId: "s", id: "a:b", tool: "Skill", at: 2 });

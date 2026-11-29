@@ -8,7 +8,7 @@
   "bin": { "conductor": "scripts/cli.mjs" },
   "scripts": {
     "test": "node --test test/*.test.mjs attack-surface-regression/*.test.mjs",
-    "coverage": "node --test --experimental-test-coverage --test-coverage-exclude='test/**' --test-coverage-exclude='attack-surface-regression/**' --test-coverage-lines=90 test/*.test.mjs attack-surface-regression/*.test.mjs",
+    "coverage": "node --test --experimental-test-coverage --test-coverage-exclude=\"test/**\" --test-coverage-exclude=\"attack-surface-regression/**\" --test-coverage-lines=90 test/*.test.mjs attack-surface-regression/*.test.mjs",
     "bench": "node test/routing/bench.mjs --verbose",
     "validate": "claude plugin validate --strict .",
     "ui": "node scripts/cli.mjs ui"

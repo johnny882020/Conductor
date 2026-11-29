@@ -15,8 +15,11 @@ import { fileURLToPath } from "node:url";
 export const ROOT = fileURLToPath(new URL("..", import.meta.url));
 export const BUILTINS = join(ROOT, "data", "builtins.json");
 
+// Resolved once: withEnv() replaces process.env, and on Windows tmpdir() reads TEMP from it.
+const TMP = tmpdir();
+
 export function tmp(prefix = "conductor-regression-") {
-  return mkdtempSync(join(tmpdir(), prefix));
+  return mkdtempSync(join(TMP, prefix));
 }
 
 /** Writes {relativePath: content} under root. Objects are written as JSON. */

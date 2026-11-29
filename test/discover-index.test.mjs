@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { utimesSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { compareVersions, discover, findPluginRoots, fingerprint, loadBuiltins } from "../scripts/lib/discover.mjs";
 import { buildIndex, dataDir, indexExists, loadIndex } from "../scripts/lib/index.mjs";
 import { fakeClaudeHome, tmp, tree } from "./helpers.mjs";
@@ -17,7 +18,7 @@ function setup() {
 
 test("discover: plugins, newest copy wins, names, aliases, kinds, user, synced, project, built-ins", () => {
   const { claude, project } = setup();
-  const builtinsFile = join(new URL("..", import.meta.url).pathname, "data", "builtins.json");
+  const builtinsFile = join(fileURLToPath(new URL("..", import.meta.url)), "data", "builtins.json");
   const { entries, counts, plugins } = discover({ claudeHome: claude, cwd: project, builtinsFile });
   const ids = entries.map((e) => e.id);
   assert.deepEqual(plugins, ["bugfix", "deckmaker"]);
@@ -78,8 +79,8 @@ test("index: fields, df, phrases; cache fast/fresh and fingerprint", () => {
   assert.notEqual(fingerprint([{ id: "a" }]), fingerprint([{ id: "b" }]));
   assert.equal(buildIndex([]).n, 0);
   // No shared temp folder: per-user state folder, or Claude Code's own folder for the plugin.
-  assert.equal(dataDir({}, "/home/u"), "/home/u/.local/state/conductor");
-  assert.equal(dataDir({ XDG_STATE_HOME: "/x" }, "/home/u"), "/x/conductor");
+  assert.equal(dataDir({}, "/home/u"), join("/home/u", ".local", "state", "conductor"));
+  assert.equal(dataDir({ XDG_STATE_HOME: "/x" }, "/home/u"), join("/x", "conductor"));
   assert.ok(!dataDir({}).startsWith("/tmp"));
 });
 

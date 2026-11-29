@@ -29,8 +29,8 @@ const timed = (fn) => {
 };
 
 test("F1: the data folder is never a shared temp folder", () => {
-  assert.equal(dataDir({}, "/home/u"), "/home/u/.local/state/conductor");
-  assert.equal(dataDir({ XDG_STATE_HOME: "/s" }, "/home/u"), "/s/conductor");
+  assert.equal(dataDir({}, "/home/u"), join("/home/u", ".local", "state", "conductor"));
+  assert.equal(dataDir({ XDG_STATE_HOME: "/s" }, "/home/u"), join("/s", "conductor"));
   assert.equal(dataDir({ CONDUCTOR_DATA: "/d" }, "/home/u"), "/d");
   assert.equal(dataDir({ CLAUDE_PLUGIN_DATA: "/p", CONDUCTOR_DATA: "/d" }, "/home/u"), "/p");
   const home = tmp("conductor-f1-");

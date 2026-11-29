@@ -52,7 +52,7 @@ test("F301: a dangling symlink, a link or a file in the data folder's place is r
 test("F302: CLAUDE_CONFIG_DIR and managed settings are honoured", () => {
   assert.equal(defaultRoots({ CLAUDE_CONFIG_DIR: "/cfg" }).claudeHome, "/cfg");
   assert.equal(defaultRoots({ CONDUCTOR_CLAUDE_HOME: "/c", CLAUDE_CONFIG_DIR: "/cfg" }).claudeHome, "/c");
-  assert.equal(dataDir({ CLAUDE_CONFIG_DIR: "/nonexistent-cfg" }, "/home/u"), "/home/u/.local/state/conductor");
+  assert.equal(dataDir({ CLAUDE_CONFIG_DIR: "/nonexistent-cfg" }, "/home/u"), join("/home/u", ".local", "state", "conductor"));
   assert.match(managedSettingsFile("linux"), /^\/etc\/claude-code\/managed-settings\.json$/);
   assert.match(managedSettingsFile("darwin"), /ClaudeCode\/managed-settings\.json$/);
   assert.match(managedSettingsFile("win32"), /ProgramData/);
